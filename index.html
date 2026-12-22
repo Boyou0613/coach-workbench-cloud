@@ -227,7 +227,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
   <!-- 會員自主訓練預約：教練、主管、櫃檯都可以登記 -->
   <div class="panel" id="walkin-panel">
     <h2>登記會員自主訓練</h2>
-    <p class="muted">登記會員自主訓練的時段、樓層與姓名，會顯示在上面的場地使用表，不影響教練的人數上限。二店 4 樓（核心床）不開放自主訓練。</p>
+    <p class="muted">登記會員自主訓練的時段、樓層與姓名，會顯示在上面的場地使用表，不影響教練的人數上限。板橋只有二店 2 樓開放自主訓練，南港三個空間也可以。</p>
     <div class="grid">
       <div class="field"><label for="walkin-name">會員姓名</label><input id="walkin-name" type="text" maxlength="30" autocomplete="off"></div>
       <div class="field"><label for="walkin-date">日期</label><input id="walkin-date" type="date"></div>
@@ -515,10 +515,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
   const STORES = { banqiao: "板橋", nangang: "南港" };
   // 場地（樓層）：cap＝同一時段教練人數上限；lock＝團課時段鎖定（不能排一對一）；nw＝不開放自主訓練
   const AREAS = {
-    yi1: { n: "一店 1 樓", g: "yi", cap: 2 },
-    yi2: { n: "一店 2 樓", g: "yi", cap: 1 },
+    yi1: { n: "一店 1 樓", g: "yi", cap: 2, nw: true },
+    yi2: { n: "一店 2 樓", g: "yi", cap: 1, nw: true },
     er2: { n: "二店 2 樓", g: "er", cap: 2 },
-    er3: { n: "二店 3 樓", g: "er", cap: 2 },
+    er3: { n: "二店 3 樓", g: "er", cap: 2, nw: true },
     er4: { n: "二店 4 樓（核心床）", g: "er", cap: 1, lock: true, nw: true },
     ng_pt: { n: "南港 私人教學課程空間", g: "nangang", cap: 3 },
     ng_yoga: { n: "南港 瑜伽教室", g: "nangang", cap: 2, lock: true },
@@ -914,7 +914,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const m = cachedMe();
       if (!m) return;
       me = m;
-      $("board-bar").innerHTML = '<div style="text-align:right;margin-bottom:6px"><button type="button" class="quiet" onclick="SYS.logout()" style="padding:4px 12px;min-height:0;font-size:13px;width:auto">登出</button></div>' + topNav("board");
+      $("board-bar").innerHTML = topNav("board") + '<button type="button" class="quiet" onclick="SYS.logout()" style="width:100%;min-height:44px;font-size:16px;margin-top:8px">登出</button>';
       $("app").hidden = true;
       await startSys(true);
     };
@@ -2715,7 +2715,7 @@ function clSetAuto(on){CL.cfg.auto=on;clSave();if(on)clSchedule();render()}
 function cloudHTML(){
   const top=topNav('cloud')+'<h1>體驗課與同步</h1>';
   if(!CL.db||!CL.user)return top+'<div class="card warn">目前沒有連線到雲端（可能沒有網路）。工作台的其他功能不受影響，連線後會自動恢復。</div>';
-  const who=`<div class="card"><div class="split" style="align-items:center"><span><b>${esc(CL.name||CL.user.email)}</b> <span class="mut">${CL.role=='manager'?'主管':CL.role=='coach'?'教練':''}</span></span><button onclick="clLogout()" style="min-height:36px">登出</button></div>${CL.err?`<div class="warn" style="margin-top:6px">${esc(CL.err)}</div>`:''}</div>`;
+  const who=`<div class="card"><div class="split" style="align-items:center"><span><b>${esc(CL.name||CL.user.email)}</b> <span class="mut">${CL.role=='manager'?'主管':CL.role=='coach'?'教練':''}</span></span></div>${CL.err?`<div class="warn" style="margin-top:6px">${esc(CL.err)}</div>`:''}</div>`;
   if(CL.role!=='coach')return top+who+'<div class="card mut">這個頁面給教練使用。主管請改用主管系統查看全部教練的資料。</div>';
   const {rows}=clRows(),st=CL.stat||{trials:0,attended:0,won:0,teaching_minutes:0},rate=st.attended>0?Math.round(st.won/st.attended*100)+'%':'—',F=CL.f;
   const so=clAreaOpts;
