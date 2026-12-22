@@ -846,14 +846,16 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     }
 
     // 教練：進入原本的教練工作台（本機功能）
-    function enterCoach(m, offline) {
+    async function enterCoach(m, offline) {
       me = m;
       clearInterval(statusTimer);
       hideLoading();
       loginView.hidden = true;
       appView.hidden = true;
       $("sys").hidden = true;
-      window.WB.start(m, offline);
+      await window.WB.start(m, offline);
+      // 重新整理頁面時，如果原本停在看板就回到看板
+      if (!offline && localStorage.getItem("coach-board") === "1") window.SYS.openBoard();
     }
 
     // 依角色決定這個畫面要顯示哪些區塊。coachBoard＝教練從工作台點進來看的「看板」。
@@ -933,17 +935,20 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const m = cachedMe();
       if (!m) return;
       me = m;
+      try { localStorage.setItem("coach-board", "1"); } catch (e) {}
       $("board-bar").innerHTML = topNav("board");
       $("app").hidden = true;
       await startSys(true);
     };
     window.SYS.closeBoard = () => {
+      try { localStorage.removeItem("coach-board"); } catch (e) {}
       clearInterval(statusTimer);
       $("sys").hidden = true;
       $("app").hidden = false;
       window.WB.back();
     };
     window.SYS.logout = async () => {
+      try { localStorage.removeItem("coach-board"); } catch (e) {}
       clearInterval(statusTimer);
       try { await db.auth.signOut(); } catch (e) {}
       clearMe();
