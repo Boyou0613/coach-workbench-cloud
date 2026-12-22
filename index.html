@@ -85,7 +85,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .empty{padding:12px 0 2px;color:var(--mut)}
 #sys .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:4px}
 #sys .role-tag{display:inline-block;border:1px solid var(--ac);color:var(--ac);border-radius:999px;padding:0 10px;font-size:12px;font-weight:700}
-#sys #board-bar{margin-bottom:6px}
+#sys #board-bar{margin-bottom:4px}
+#sys #board-bar button:not(.pri){background:var(--in);color:var(--tx);border:1px solid var(--bd);box-shadow:none;letter-spacing:0;font-weight:600}
+#sys #board-bar .pri{width:100%}
 #sys .month-bar{display:flex;align-items:end;gap:12px;margin-top:12px}
 #sys .month-bar .field{margin:0;min-width:180px}
 #sys .scroll{overflow-x:auto}
@@ -126,6 +128,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .v-over .vtag{color:var(--warn)}
 #sys .vside{display:block;color:var(--mut);font-size:12.5px;font-weight:400}
 #sys td.ov-full{background:rgba(217,146,10,.18);font-weight:600}
+#sys .v-group{border-color:#5b7fd6;background:rgba(91,127,214,.14)}
+#sys .v-group .vtag{color:#3d63c0}
+#sys .vlabel{font-weight:700;margin:6px 0 4px;color:var(--mut)}
+#sys td.ov-group{background:rgba(91,127,214,.2);font-weight:600}
 #sys td.ov-over{background:rgba(217,58,43,.2);font-weight:700}
 #sys tr.now-row td:first-child{box-shadow:inset 3px 0 0 var(--ac2);font-weight:700}
 #sys input[type=file]{padding:7px 10px}
@@ -159,7 +165,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
 <!-- 登入後畫面（依角色顯示不同內容） -->
 <div class="wrap" id="app-view" hidden>
-  <div id="board-bar" hidden><button id="board-back" type="button" class="quiet">← 返回工作台</button></div>
+  <div id="board-bar" hidden></div>
   <div class="topbar">
     <div>
       <h1 id="who"></h1>
@@ -192,7 +198,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     <p id="status-time" class="muted" style="margin:12px 0 0;font-size:.9rem"></p>
   </div>
 
-  <!-- 共用：場地使用。每個場地同一時段 2 位教練就警示。 -->
+  <!-- 共用：場地使用（依樓層）。團課鎖定的場地，團課時段不能排一對一。 -->
   <div class="panel" id="venue-panel">
     <div class="status-head">
       <h2 style="margin:0">場地使用</h2>
@@ -203,35 +209,40 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     </div>
     <p id="venue-error" class="error" role="alert"></p>
     <div id="venue-now"></div>
+    <div class="status-tools" style="margin:4px 0 8px">
+      <label for="venue-store" style="margin:0;font-weight:600">時段表</label>
+      <select id="venue-store"><option value="yi">一店</option><option value="er">二店</option><option value="nangang">南港</option></select>
+    </div>
     <p id="venue-summary" style="margin:0 0 8px;font-weight:600"></p>
     <div class="scroll">
       <table>
-        <thead><tr><th>時段</th><th>一店</th><th>二店</th><th>南港</th></tr></thead>
+        <thead id="venue-head"></thead>
         <tbody id="venue-body"></tbody>
       </table>
     </div>
-    <p id="venue-empty" class="empty" hidden>這天沒有排課。</p>
-    <p class="muted" style="margin:12px 0 0;font-size:.9rem">教練只計一對一課程與體驗課，不含團課。同一場地同一時段有 2 位教練就標「已滿」，3 位以上標「超額」。會員自主訓練另外顯示，不影響教練上限。</p>
+    <p id="venue-empty" class="empty" hidden>這天這間店沒有排課。</p>
+    <p class="muted" style="margin:12px 0 0;font-size:.9rem">教練只計一對一課程與體驗課。各樓層人數上限不同，達上限標「已滿」，超過標「超額」。二店 4 樓、南港瑜伽教室、南港核心床團課教室有團課的時段會鎖定，不能排一對一、體驗課或自主訓練。會員自主訓練另外顯示，不影響教練人數。</p>
   </div>
 
-  <!-- 會員自主訓練預約：教練與主管可登記，櫃檯只看得到結果 -->
+  <!-- 會員自主訓練預約：教練、主管、櫃檯都可以登記 -->
   <div class="panel" id="walkin-panel">
-    <h2>會員自主訓練預約</h2>
-    <p class="muted">替會員登記自主訓練的時段、場地與人數，不記會員姓名。會顯示在場地使用表，不影響教練的場地上限。</p>
+    <h2>登記會員自主訓練</h2>
+    <p class="muted">登記會員自主訓練的時段、樓層與姓名，會顯示在上面的場地使用表，不影響教練的人數上限。二店 4 樓（核心床）不開放自主訓練。</p>
     <div class="grid">
+      <div class="field"><label for="walkin-name">會員姓名</label><input id="walkin-name" type="text" maxlength="30" autocomplete="off"></div>
       <div class="field"><label for="walkin-date">日期</label><input id="walkin-date" type="date"></div>
       <div class="field"><label for="walkin-time">開始時間</label><input id="walkin-time" type="time"></div>
       <div class="field"><label for="walkin-duration">時長</label>
         <select id="walkin-duration"><option value="30">30 分鐘</option><option value="60" selected>60 分鐘</option><option value="90">90 分鐘</option><option value="120">120 分鐘</option></select></div>
-      <div class="field"><label for="walkin-venue">場地</label>
-        <select id="walkin-venue"><option value="yi">一店</option><option value="er">二店</option><option value="nangang">南港</option></select></div>
+      <div class="field"><label for="walkin-venue">樓層</label>
+        <select id="walkin-venue"></select></div>
       <div class="field"><label for="walkin-count">人數</label><input id="walkin-count" type="number" min="1" max="50" value="1" inputmode="numeric"></div>
     </div>
     <p id="walkin-error" class="error" role="alert"></p>
     <button id="walkin-add" type="button">新增預約</button>
     <div class="scroll" style="margin-top:12px">
       <table>
-        <thead><tr><th>日期</th><th>時段</th><th>場地</th><th class="num">人數</th><th id="walkin-who-h">登記者</th><th></th></tr></thead>
+        <thead><tr><th>日期</th><th>時段</th><th>樓層</th><th>會員</th><th class="num">人數</th><th></th></tr></thead>
         <tbody id="walkin-body"></tbody>
       </table>
     </div>
@@ -381,6 +392,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         <select id="gc-store"></select>
       </div>
       <div class="field">
+        <label for="gc-area-sel">場地（選填，可鎖定時段）</label>
+        <select id="gc-area-sel"><option value="">不指定</option></select>
+      </div>
+      <div class="field">
         <label for="gc-name">課名</label>
         <input id="gc-name" type="text" maxlength="30">
       </div>
@@ -498,10 +513,35 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     no_show: "未到"
   };
   const STORES = { banqiao: "板橋", nangang: "南港" };
-  const VENUES = { yi: "一店", er: "二店", nangang: "南港" };
-  const venueStore = (v) => (v === "nangang" ? "nangang" : "banqiao");
-  const venueLabel = (r) => VENUES[r.venue] || STORES[r.store] || "—";
-  const VENUE_LIMIT = 2; // 同一場地同一時段的教練上限
+  // 場地（樓層）：cap＝同一時段教練人數上限；lock＝團課時段鎖定（不能排一對一）；nw＝不開放自主訓練
+  const AREAS = {
+    yi1: { n: "一店 1 樓", g: "yi", cap: 2 },
+    yi2: { n: "一店 2 樓", g: "yi", cap: 1 },
+    er2: { n: "二店 2 樓", g: "er", cap: 2 },
+    er3: { n: "二店 3 樓", g: "er", cap: 2 },
+    er4: { n: "二店 4 樓（核心床）", g: "er", cap: 1, lock: true, nw: true },
+    ng_pt: { n: "南港 私人教學課程空間", g: "nangang", cap: 3 },
+    ng_yoga: { n: "南港 瑜伽教室", g: "nangang", cap: 2, lock: true },
+    ng_core: { n: "南港 核心床團課教室", g: "nangang", cap: 2, lock: true }
+  };
+  const AREA_KEYS = Object.keys(AREAS);
+  const AREA_GROUPS = { yi: "一店", er: "二店", nangang: "南港" };
+  const AREA_NAMES = Object.fromEntries(AREA_KEYS.map((k) => [k, AREAS[k].n]));
+  const areaStore = (a) => (AREAS[a] && AREAS[a].g === "nangang" ? "nangang" : "banqiao");
+  const venueLabel = (r) => (r.area && AREAS[r.area] ? AREAS[r.area].n : AREA_GROUPS[r.venue] || STORES[r.store] || "—");
+  const fillAreaGroups = (sel, skipNw) => {
+    Object.keys(AREA_GROUPS).forEach((g) => {
+      const og = document.createElement("optgroup");
+      og.label = AREA_GROUPS[g];
+      AREA_KEYS.filter((k) => AREAS[k].g === g && !(skipNw && AREAS[k].nw)).forEach((k) => {
+        const o = document.createElement("option");
+        o.value = k;
+        o.textContent = AREAS[k].n;
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+  };
 
   // ==ROSTER-PARSER-START==
   // 班表規則（依使用者提供的圖例與說明）
@@ -816,8 +856,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("month-bar").hidden = !isManager;
       $("stats-panel").hidden = !isManager;
       $("list-panel").hidden = !isManager;
-      $("walkin-panel").hidden = isDisplay;
-      $("walkin-who-h").hidden = !isManager;
+      $("walkin-panel").hidden = false;   // 三種帳號都能登記自主訓練
       if (isManager) {
         if (!$("ro-month").value) $("ro-month").value = todayStr().slice(0, 7);
         $("stats-title").textContent = "各教練本月統計";
@@ -834,11 +873,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("app").hidden = true;
       appView.hidden = false;
       clearInterval(statusTimer);
-      statusTimer = setInterval(() => { loadStatus(); loadVenues(); }, me.role === "display" ? 30000 : 60000);
+      statusTimer = setInterval(() => { loadStatus(); loadVenues(); loadWalkins(); }, me.role === "display" ? 30000 : 60000);
       $("venue-date").value = tpeNow().date;
       $("walkin-date").value = todayStr();
-      const jobs = [loadStatus(), loadVenues()];
-      if (me.role !== "display") jobs.push(loadWalkins());
+      $("walkin-time").value = minToHHMM(Math.floor(tpeNow().min / 30) * 30);
+      const jobs = [loadStatus(), loadVenues(), loadWalkins()];
       if (me.role === "manager") jobs.push(loadAll());
       await Promise.all(jobs);
     }
@@ -875,6 +914,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const m = cachedMe();
       if (!m) return;
       me = m;
+      $("board-bar").innerHTML = topNav("board");
       $("app").hidden = true;
       await startSys(true);
     };
@@ -1014,26 +1054,26 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     }
     const toMin = (t) => { const p = String(t).split(":"); return Number(p[0]) * 60 + Number(p[1]); };
     const minToHHMM = (m) => pad2(Math.floor(m / 60)) + ":" + pad2(m % 60);
-    const VENUE_KEYS = ["yi", "er", "nangang"];
     let venueRows = [];
 
-    function walkinsAt(rows, venue, from, to) {
+    const overlap = (r, from, to) => toMin(r.start_time) < to && toMin(r.end_time) > from;
+    function walkinsAt(rows, area, from, to) {
       let n = 0;
-      rows.forEach((r) => {
-        if (r.kind === "walkin" && r.venue === venue && toMin(r.start_time) < to && toMin(r.end_time) > from) n += r.headcount || 0;
-      });
+      rows.forEach((r) => { if (r.kind === "walkin" && r.area === area && overlap(r, from, to)) n += r.headcount || 0; });
       return n;
     }
-    function coachesAt(rows, venue, from, to) {
+    function coachesAt(rows, area, from, to) {
       const names = [];
       rows.forEach((r) => {
-        if (r.kind !== "walkin" && r.venue === venue && toMin(r.start_time) < to && toMin(r.end_time) > from && !names.includes(r.coach_name)) {
-          names.push(r.coach_name);
-        }
+        if ((r.kind === "class" || r.kind === "trial") && r.area === area && overlap(r, from, to) && !names.includes(r.coach_name)) names.push(r.coach_name);
       });
       return names;
     }
-    const levelOf = (n) => (n > VENUE_LIMIT ? "over" : n === VENUE_LIMIT ? "full" : n > 0 ? "ok" : "");
+    function groupAt(rows, area, from, to) {
+      return rows.find((r) => r.kind === "group" && r.area === area && overlap(r, from, to)) || null;
+    }
+    const groupText = (g) => "團課：" + (g.title || "團課") + "（" + g.coach_name + "）";
+    const levelOf = (n, cap) => (n > cap ? "over" : n === cap ? "full" : n > 0 ? "ok" : "");
 
     async function loadVenues() {
       if (!me) return;
@@ -1054,80 +1094,101 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const now = tpeNow();
       const isToday = ($("venue-date").value || now.date) === now.date;
 
-      // 現在：每個場地幾位教練在用
+      // 現在：每個樓層幾位教練在用
       const nowBox = $("venue-now");
       nowBox.replaceChildren();
       if (isToday) {
-        const grid = document.createElement("div");
-        grid.className = "vgrid";
-        VENUE_KEYS.forEach((v) => {
-          const names = coachesAt(venueRows, v, now.min, now.min + 1);
-          const lv = levelOf(names.length);
-          const card = document.createElement("div");
-          card.className = "vcard" + (lv ? " v-" + lv : "");
-          const title = document.createElement("b");
-          title.textContent = VENUES[v] + "　現在 " + names.length + " 位";
-          card.appendChild(title);
-          const tag = document.createElement("span");
-          if (lv === "full") { tag.className = "vtag"; tag.textContent = "⚠ 已滿　"; }
-          if (lv === "over") { tag.className = "vtag"; tag.textContent = "⚠ 超額　"; }
-          card.appendChild(tag);
-          card.appendChild(document.createTextNode(names.length ? names.join("、") : "目前沒有教練使用"));
-          const wk = walkinsAt(venueRows, v, now.min, now.min + 1);
-          const side = document.createElement("span");
-          side.className = "vside";
-          side.textContent = "自主訓練 " + wk + " 位";
-          card.appendChild(side);
-          grid.appendChild(card);
+        Object.keys(AREA_GROUPS).forEach((g) => {
+          const lab = document.createElement("div");
+          lab.className = "vlabel";
+          lab.textContent = AREA_GROUPS[g];
+          nowBox.appendChild(lab);
+          const grid = document.createElement("div");
+          grid.className = "vgrid";
+          AREA_KEYS.filter((k) => AREAS[k].g === g).forEach((k) => {
+            const A = AREAS[k];
+            const names = coachesAt(venueRows, k, now.min, now.min + 1);
+            const grp = A.lock ? groupAt(venueRows, k, now.min, now.min + 1) : null;
+            const lv = grp ? "group" : levelOf(names.length, A.cap);
+            const card = document.createElement("div");
+            card.className = "vcard" + (lv ? " v-" + lv : "");
+            const title = document.createElement("b");
+            title.textContent = A.n + "　" + (grp ? "團課中" : names.length + " / " + A.cap + " 位");
+            card.appendChild(title);
+            const tag = document.createElement("span");
+            if (lv === "full") { tag.className = "vtag"; tag.textContent = "⚠ 已滿　"; }
+            if (lv === "over") { tag.className = "vtag"; tag.textContent = "⚠ 超額　"; }
+            card.appendChild(tag);
+            card.appendChild(document.createTextNode(grp ? groupText(grp) : names.length ? names.join("、") : "目前沒有教練使用"));
+            if (!A.nw) {
+              const side = document.createElement("span");
+              side.className = "vside";
+              side.textContent = "自主訓練 " + walkinsAt(venueRows, k, now.min, now.min + 1) + " 位";
+              card.appendChild(side);
+            }
+            grid.appendChild(card);
+          });
+          nowBox.appendChild(grid);
         });
-        nowBox.appendChild(grid);
       }
 
-      // 時段表：每 30 分鐘一列，從最早的課到最晚的課
+      // 時段表：選定的店，每 30 分鐘一列
+      const g = $("venue-store").value;
+      const keys = AREA_KEYS.filter((k) => AREAS[k].g === g);
+      const rows = venueRows.filter((r) => AREAS[r.area] && AREAS[r.area].g === g);
+      const head = $("venue-head");
+      head.replaceChildren();
+      const htr = document.createElement("tr");
+      const th0 = document.createElement("th"); th0.textContent = "時段"; htr.appendChild(th0);
+      keys.forEach((k) => { const th = document.createElement("th"); th.textContent = AREAS[k].n + "（上限 " + AREAS[k].cap + "）"; htr.appendChild(th); });
+      head.appendChild(htr);
       const body = $("venue-body");
       body.replaceChildren();
-      $("venue-empty").hidden = venueRows.length > 0;
+      $("venue-empty").hidden = rows.length > 0;
       $("venue-summary").textContent = "";
-      if (!venueRows.length) return;
-      const lo = Math.floor(Math.min(...venueRows.map((r) => toMin(r.start_time))) / 30) * 30;
-      const hi = Math.ceil(Math.max(...venueRows.map((r) => toMin(r.end_time))) / 30) * 30;
+      if (!rows.length) return;
+      const lo = Math.floor(Math.min(...rows.map((r) => toMin(r.start_time))) / 30) * 30;
+      const hi = Math.ceil(Math.max(...rows.map((r) => toMin(r.end_time))) / 30) * 30;
       let crowded = 0;
       for (let s = lo; s < hi; s += 30) {
         const tr = document.createElement("tr");
         if (isToday && now.min >= s && now.min < s + 30) tr.className = "now-row";
         tr.appendChild(cell(minToHHMM(s) + "–" + minToHHMM(s + 30)));
-        VENUE_KEYS.forEach((v) => {
-          const names = coachesAt(venueRows, v, s, s + 30);
-          const lv = levelOf(names.length);
-          const td = cell(names.length ? (lv === "full" || lv === "over" ? "⚠ " : "") + names.join("、") : "");
-          const wk = walkinsAt(venueRows, v, s, s + 30);
+        keys.forEach((k) => {
+          const A = AREAS[k];
+          const grp = A.lock ? groupAt(rows, k, s, s + 30) : null;
+          const names = coachesAt(rows, k, s, s + 30);
+          const lv = levelOf(names.length, A.cap);
+          const txt = (grp ? groupText(grp) + (names.length ? "　" : "") : "") + (names.length ? (lv === "full" || lv === "over" ? "⚠ " : "") + names.join("、") : "");
+          const td = cell(txt);
+          const wk = A.nw ? 0 : walkinsAt(rows, k, s, s + 30);
           if (wk) {
             const side = document.createElement("span");
             side.className = "vside";
             side.textContent = "自主訓練 " + wk + " 位";
             td.appendChild(side);
           }
-          if (lv === "full") td.className = "ov-full";
-          if (lv === "over") td.className = "ov-over";
+          if (grp) td.className = "ov-group";
+          else if (lv === "full") td.className = "ov-full";
+          else if (lv === "over") td.className = "ov-over";
           if (lv === "full" || lv === "over") crowded++;
           tr.appendChild(td);
         });
         body.appendChild(tr);
       }
       $("venue-summary").textContent = crowded
-        ? "⚠ 這天有 " + crowded + " 個場地時段已達上限（同一場地 2 位教練以上），請改排其他場地。"
-        : "這天沒有場地時段達上限。";
+        ? "⚠ 這間店這天有 " + crowded + " 個樓層時段已達上限，請改排其他樓層。"
+        : "這間店這天沒有樓層時段達上限。";
     }
 
 
-    // ---------- 會員自主訓練預約（只記時段、場地、人數，不記姓名） ----------
+    // ---------- 會員自主訓練預約（時段、樓層、會員姓名、人數） ----------
     let walkinRows = [];
-    const WALK_DURATIONS = [30, 60, 90, 120];
     async function loadWalkins() {
-      if (!me || me.role === "display") return;
+      if (!me) return;
       const { data, error } = await db
         .from("walkin_sessions")
-        .select("id, session_date, start_time, duration_min, venue, headcount, created_by, profiles(name)")
+        .select("id, session_date, start_time, duration_min, area, member_name, headcount, created_by")
         .gte("session_date", todayStr())
         .order("session_date", { ascending: true })
         .order("start_time", { ascending: true });
@@ -1142,51 +1203,55 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const body = $("walkin-body");
       body.replaceChildren();
       $("walkin-empty").hidden = walkinRows.length > 0;
-      const isManager = me.role === "manager";
       walkinRows.forEach((r) => {
         const tr = document.createElement("tr");
         tr.appendChild(cell(r.session_date.slice(5)));
         tr.appendChild(cell(String(r.start_time).slice(0, 5) + "–" + addMinutes(String(r.start_time).slice(0, 5), r.duration_min)));
-        tr.appendChild(cell(VENUES[r.venue] || "—"));
+        tr.appendChild(cell(venueLabel(r)));
+        tr.appendChild(cell(r.member_name || "—"));
         tr.appendChild(cell(r.headcount + " 位", "num"));
-        if (isManager) tr.appendChild(cell((r.profiles && r.profiles.name) || "—"));
         const td = document.createElement("td");
         td.className = "actions";
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "small danger";
-        del.textContent = "刪除";
-        let armed = false;
-        del.addEventListener("click", async () => {
-          if (!armed) {
-            armed = true;
-            del.textContent = "確定刪除？";
-            setTimeout(() => { armed = false; del.textContent = "刪除"; }, 4000);
-            return;
-          }
-          del.disabled = true;
-          const { error } = await db.from("walkin_sessions").delete().eq("id", r.id);
-          if (error) { $("walkin-error").textContent = errText("刪除失敗", error); del.disabled = false; return; }
-          $("walkin-error").textContent = "";
-          await Promise.all([loadWalkins(), loadVenues()]);
-        });
-        td.appendChild(del);
+        if (me.role !== "coach" || r.created_by === me.id) {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "small danger";
+          del.textContent = "刪除";
+          let armed = false;
+          del.addEventListener("click", async () => {
+            if (!armed) {
+              armed = true;
+              del.textContent = "確定刪除？";
+              setTimeout(() => { armed = false; del.textContent = "刪除"; }, 4000);
+              return;
+            }
+            del.disabled = true;
+            const { error } = await db.from("walkin_sessions").delete().eq("id", r.id);
+            if (error) { $("walkin-error").textContent = errText("刪除失敗", error); del.disabled = false; return; }
+            $("walkin-error").textContent = "";
+            await Promise.all([loadWalkins(), loadVenues()]);
+          });
+          td.appendChild(del);
+        }
         tr.appendChild(td);
         body.appendChild(tr);
       });
     }
     async function addWalkin() {
+      const name = $("walkin-name").value.trim();
       const date = $("walkin-date").value, time = $("walkin-time").value;
-      const dur = Number($("walkin-duration").value), venue = $("walkin-venue").value;
+      const dur = Number($("walkin-duration").value), area = $("walkin-venue").value;
       const n = Math.floor(Number($("walkin-count").value));
+      if (!name) { $("walkin-error").textContent = "請填會員姓名。"; return; }
       if (!date || !time) { $("walkin-error").textContent = "請填寫日期和開始時間。"; return; }
       if (!(n >= 1 && n <= 50)) { $("walkin-error").textContent = "人數請填 1 到 50。"; return; }
       const btn = $("walkin-add");
       btn.disabled = true;
       $("walkin-error").textContent = "";
-      const { error } = await db.from("walkin_sessions").insert({ session_date: date, start_time: time, duration_min: dur, venue, headcount: n });
+      const { error } = await db.from("walkin_sessions").insert({ session_date: date, start_time: time, duration_min: dur, area, member_name: name, headcount: n });
       btn.disabled = false;
-      if (error) { $("walkin-error").textContent = errText("新增失敗", error); return; }
+      if (error) { $("walkin-error").textContent = error.code === "P0001" ? error.message : errText("新增失敗", error); return; }
+      $("walkin-name").value = "";
       await Promise.all([loadWalkins(), loadVenues()]);
     }
 
@@ -1335,8 +1400,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         session_date: date,
         start_time: time,
         duration_min: Number($("f-duration").value),
-        venue: $("f-store").value,
-        store: venueStore($("f-store").value),
+        area: $("f-store").value,
+        store: areaStore($("f-store").value),
         client_code: code,
         result: $("f-result").value
       });
@@ -1414,8 +1479,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         session_date: date,
         start_time: time,
         duration_min: Number($("c-duration").value),
-        venue: $("c-store").value,
-        store: venueStore($("c-store").value)
+        area: $("c-store").value,
+        store: areaStore($("c-store").value)
       });
       btn.disabled = false;
       if (error) {
@@ -1533,6 +1598,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       // 星期、店別、時間保留，方便連續輸入同一天或同一店的課
     }
 
+    function gcAreaSync() {
+      const a = $("gc-area-sel").value;
+      if (a) $("gc-store").value = areaStore(a);
+      $("gc-store").disabled = !!a;
+    }
     function startEditGc(r) {
       gcEditingId = r.id;
       $("gc-coach").value = r.coach_id;
@@ -1540,6 +1610,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("gc-start").value = hhmm(r.start_time);
       $("gc-end").value = hhmm(r.end_time);
       $("gc-store").value = r.store;
+      $("gc-area-sel").value = r.area || "";
+      gcAreaSync();
       $("gc-name").value = r.class_name || "";
       $("gc-save").textContent = "儲存變更";
       $("gc-cancel").hidden = false;
@@ -1553,7 +1625,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         weekday: Number($("gc-weekday").value),
         start_time: $("gc-start").value,
         end_time: $("gc-end").value,
-        store: $("gc-store").value,
+        store: $("gc-area-sel").value ? areaStore($("gc-area-sel").value) : $("gc-store").value,
+        area: $("gc-area-sel").value || null,
         class_name: $("gc-name").value.trim() || null
       };
       if (!payload.coach_id) {
@@ -1578,7 +1651,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       btn.disabled = false;
 
       if (error) {
-        $("gc-form-error").textContent = errText(gcEditingId ? "儲存失敗" : "新增失敗", error);
+        $("gc-form-error").textContent = error.code === "P0001" ? error.message : errText(gcEditingId ? "儲存失敗" : "新增失敗", error);
         return;
       }
       resetGcForm();
@@ -1820,8 +1893,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
     // 下拉選單的選項
     fillOptions($("f-result"), RESULTS);
-    fillOptions($("f-store"), VENUES);
-    fillOptions($("c-store"), VENUES);
+    fillAreaGroups($("f-store"), false);
+    fillAreaGroups($("c-store"), false);
+    fillAreaGroups($("walkin-venue"), true);
+    fillAreaGroups($("gc-area-sel"), false);
     fillOptions($("status-store"), STORES);
     fillOptions($("gc-store"), STORES);
     $("venue-date").addEventListener("change", loadVenues);
@@ -1852,8 +1927,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     $("login-btn").addEventListener("click", login);
     $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
     $("logout-btn").addEventListener("click", () => window.SYS.logout());
-    $("board-back").addEventListener("click", () => window.SYS.closeBoard());
     $("walkin-add").addEventListener("click", addWalkin);
+    $("gc-area-sel").addEventListener("change", gcAreaSync);
+    $("venue-store").addEventListener("change", renderVenues);
     $("add-btn").addEventListener("click", addSession);
     $("class-add-btn").addEventListener("click", addClass);
     $("month").addEventListener("change", loadAll);
@@ -2199,11 +2275,12 @@ function hints(m,d){
 const calSel=d=>{view.sd=d;view.rg=0;view.pe=null;view.mv=false;view.msg='';render()};
 const calNav=n=>{const [y,mo]=(view.cm||today().slice(0,7)).split('-').map(Number),x=new Date(y,mo-1+n,1);view.cm=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');render()};
 const timeRow=(m,d)=>{const t=(m.times||{})[d]||{};
-  return `<div class="row" style="align-items:center;margin:0 0 6px"><div class="mut" style="flex:0 0 auto">上課時間</div><input type="time" id="cts" value="${esc(t.s||'')}" onchange="saveTime()"><div class="mut" style="flex:0 0 auto">～</div><input type="time" id="cte" value="${esc(t.e||'')}" onchange="saveTime()"></div><div id="terr" class="warn"></div>${clVenueRow(m,d)}`};
+  return clVenueRow(m,d)+`<div class="row" style="align-items:center;margin:0 0 6px"><div class="mut" style="flex:0 0 auto">上課時間</div><input type="time" id="cts" value="${esc(t.s||'')}" onchange="saveTime()"><div class="mut" style="flex:0 0 auto">～</div><input type="time" id="cte" value="${esc(t.e||'')}" onchange="saveTime()"></div><div id="terr" class="warn"></div>`+clVenueWarn(m,d)};
 function saveTime(){const d=sd(),s0=V('cts'),e0=V('cte'),er=$('#terr'),say=t=>{if(er)er.textContent=t};
   if(!s0&&e0){say('請先填開始時間');return}
   if(s0&&e0&&e0<=s0){say('結束時間要晚於開始時間');return}
-  say('');edit(view.id,m=>{m.times=m.times||{};if(!s0&&!e0)delete m.times[d];else m.times[d]={s:s0,e:e0,v:V('ctv')||CL.cfg.venue}})}
+  if(s0){const a=clArea(V('ctv')||CL.cfg.area),g=clGroupHit(d,a,s0,e0);if(g){say(clLockText(a,g));return}}
+  say('');edit(view.id,m=>{m.times=m.times||{};if(!s0&&!e0)delete m.times[d];else m.times[d]={s:s0,e:e0,a:clArea(V('ctv')||CL.cfg.area)}});CL.pend=null}
 function addPlan(){const d=sd(),ex=V('px').trim();if(!ex)return;edit(view.id,m=>{m.plan=m.plan||{};(m.plan[d]=m.plan[d]||[]).push({ex,kg:num(V('pkg')),sets:V('pse')||'3',reps:V('pre')||'8',note:V('pno').trim()})})}
 function delPlan(i){ask('確定刪除這個動作？',()=>{const d=sd();edit(view.id,m=>{m.plan[d].splice(i,1);if(!m.plan[d].length)delete m.plan[d]})})}
 const mvOpen=()=>{view.mv=!view.mv;view.msg='';render()};
@@ -2325,7 +2402,8 @@ function logsHTML(m){
   const g={};m.logs.forEach((l,i)=>(g[l.d]=g[l.d]||[]).push([l,i]));const all=Object.keys(g).sort().reverse(),ks=all.slice(0,view.lall?9999:20),W=['日','一','二','三','四','五','六'];
   return `<h2 style="margin:16px 2px 0">最近紀錄</h2>`+(ks.length?ks.map(d=>`<div class="card"><div class="split"><b>${esc(d)}</b><span class="mut">週${W[new Date(d+'T00:00').getDay()]}｜${g[d].length} 個動作</span></div>`+g[d].map(([l,i])=>view.le===i&&view.lw=='r'?logEditHTML(m,i):`<div class="split" style="margin:6px 0;align-items:center"><span style="flex:1">${esc(l.ex)} ${l.kg!=null?esc(l.kg)+'kg×'+esc(l.sets)+'×'+esc(l.reps):''}${l.rpe!=null?' RPE'+esc(l.rpe):''}${l.sore?` <span class="warn">${esc(l.sore)}${l.pain!=null?' '+esc(l.pain)+'/10':''}</span>`:''}${l.note?`<div class="mut">${esc(l.note)}</div>`:''}</span><button class="ib" onclick="editLog(${i},'r')">✎</button></div>`).join('')+`</div>`).join('')+(all.length>20?`<button style="width:100%" onclick="view.lall=!view.lall;render()">${view.lall?'只顯示最近 20 天':'顯示更早的紀錄（共 '+all.length+' 天）'}</button>`:''):'<div class="card mut">還沒有紀錄</div>');
 }
-const topNav=c=>`<div class="row"><button class="${c=='home'?'pri':''}" onclick="go('home')" style="display:inline-flex;align-items:center;justify-content:center;gap:8px">${px('home',2)}首頁</button><button class="${c=='list'?'pri':''}" onclick="go('list')" style="display:inline-flex;align-items:center;justify-content:center;gap:8px">${px('people',2)}會員</button><button onclick="SYS.openBoard()" style="display:inline-flex;align-items:center;justify-content:center;gap:8px">看板</button><button class="${c=='cloud'?'pri':''}" onclick="go('cloud')" style="display:inline-flex;align-items:center;justify-content:center;gap:8px">體驗課</button></div>`;
+const navTo=p=>{if(!document.getElementById('sys').hidden)SYS.closeBoard();go(p)};
+const topNav=c=>`<div class="row"><button class="${c=='board'?'pri':''}" onclick="SYS.openBoard()" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">看板</button><button class="${c=='home'?'pri':''}" onclick="navTo('home')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('home',2)}總覽</button><button class="${c=='list'?'pri':''}" onclick="navTo('list')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('people',2)}會員</button><button class="${c=='cloud'?'pri':''}" onclick="navTo('cloud')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">體驗課</button></div>`;
 const openTrain=(id,d)=>{view={p:'m',id,tab:4,sd:d,td:d,cm:d.slice(0,7)};render();scrollTo(0,0)};
 const openDay=(id,d)=>{view={p:'m',id,tab:3,sd:d,cm:d.slice(0,7)};render();scrollTo(0,0)};
 const NOTEKW=/痛|不舒服|不適|痠|酸|緊|卡|麻|拉傷|扭|受傷|怪怪|不順|代償|夾|刺|僵/;
@@ -2362,7 +2440,7 @@ function homeHTML(){
     if(m.tests.length&&(!m.sex||!m.age))ot.push([m,'尚未填性別年齡，無法同齡比較',`go('m','${m.id}')`,'']);});
   const at=[...nt,...an,...ot];
   const st=(n,t)=>`<div class="card" style="margin:8px 0;text-align:center"><div class="big"><b>${n}</b></div><div class="mut">${t}</div></div>`,row=(m,c,f,t)=>`<div style="margin:8px 0;cursor:pointer" onclick="${f}"><b>${t?`<span class="tm">${esc(t)}</span>`:''}${esc(m.name)}</b> <span class="mut">${c}</span></div>`;
-  return topNav('home')+`<h1>首頁</h1><div class="mut">${td}（週${W[wd]}）${notice?'｜'+esc(notice):''}</div><div class="row">${st(members.length,'會員')}${st(wk,'本週課程')}${st(mo,'本月已上課')}</div>`+
+  return topNav('home')+`<h1>總覽</h1><div class="mut">${td}（週${W[wd]}）${notice?'｜'+esc(notice):''}</div><div class="row">${st(members.length,'會員')}${st(wk,'本週課程')}${st(mo,'本月已上課')}</div>`+
    `<div class="card"><h2>今日課程</h2>`+(tdy.length?tdy.map(([m,p,l,t])=>row(m,p.length?'預排 '+p.length+' 個：'+p.slice(0,3).map(x=>esc(x.ex)).join('、')+(p.length>3?'…':''):l.length?'已記錄 '+l.length+' 個動作':'尚未預排動作',`openTrain('${m.id}','${td}')`,t&&t.s)).join(''):(doneN?'<div class="mut">今天的課程都已經結束了。</div>':'<div class="mut">今天沒有安排。到會員的「課表」預排課程。</div>'))+`</div>`+
    `<div class="card"><h2>未來 7 天</h2>`+(up.length?up.map(([d,m])=>row(m,esc(d.slice(5))+'（週'+W[new Date(d+'T00:00').getDay()]+'）'+m.plan[d].length+' 個動作',`openDay('${m.id}','${d}')`)).join(''):'<div class="mut">未來 7 天還沒有預排課程</div>')+`</div>`+
    `<div class="card"><h2>需要關注</h2>`+(at.length?at.slice(0,10).map(ar).join('')+(at.length>10?`<div class="mut">還有 ${at.length-10} 項未顯示</div>`:''):'<div class="mut">目前沒有需要特別關注的項目 '+pxi('thumb',2,'color:var(--mut)')+'</div>')+`</div>`+
@@ -2542,10 +2620,15 @@ setInterval(()=>{if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb')
 document.addEventListener('visibilitychange',()=>{if(WB.on&&!document.hidden&&view.p=='home')render()});
 /* ===== 雲端串接（新增）：只送上課時間與體驗課，不送任何會員資料 ===== */
 const CL_URL="https://gpcpmrkyuiwvoipwimbl.supabase.co",CL_KEY="sb_publishable_pKqPwUks0SZqfkLA7m1CqQ_rr58Y5hH",CLK='coach-cloud';
-const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未成交',no_show:'未到'},CL_ST={banqiao:'板橋',nangang:'南港'},CL_V={yi:'一店',er:'二店',nangang:'南港'},CL_LIM=2;
-const CL={db:null,user:null,name:'',role:'',cfg:{venue:'yi',auto:true},vs:[],msg:'',err:'',trials:[],stat:null,month:today().slice(0,7),last:'',lastHash:'',timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending'}};
+const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未成交',no_show:'未到'},CL_ST={banqiao:'板橋',nangang:'南港'},CL_G={yi:'一店',er:'二店',nangang:'南港'};
+const CL_A={yi1:{n:'一店 1 樓',g:'yi',cap:2},yi2:{n:'一店 2 樓',g:'yi',cap:1},er2:{n:'二店 2 樓',g:'er',cap:2},er3:{n:'二店 3 樓',g:'er',cap:2},er4:{n:'二店 4 樓（核心床）',g:'er',cap:1,lock:1},ng_pt:{n:'南港 私人教學課程空間',g:'nangang',cap:3},ng_yoga:{n:'南港 瑜伽教室',g:'nangang',cap:2,lock:1},ng_core:{n:'南港 核心床團課教室',g:'nangang',cap:2,lock:1}};
+const clArea=x=>CL_A[x]?x:({yi:'yi1',er:'er2',nangang:'ng_pt'})[x]||'yi1';
+const clAreaOpts=cur=>Object.keys(CL_G).map(g=>`<optgroup label="${CL_G[g]}">`+Object.keys(CL_A).filter(k=>CL_A[k].g==g).map(k=>`<option value="${k}"${k==cur?' selected':''}>${CL_A[k].n}</option>`).join('')+'</optgroup>').join('');
+const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],stat:null,month:today().slice(0,7),last:'',lastHash:'',timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending'}};
 try{Object.assign(CL.cfg,JSON.parse(localStorage.getItem(CLK)||'{}'))}catch(e){}
-CL.f.s=CL.cfg.venue;
+CL.cfg.area=clArea(CL.cfg.area||CL.cfg.venue);delete CL.cfg.venue;
+CL.f.s=CL.cfg.area;
+const clTA=t=>t.a?clArea(t.a):t.v?clArea(t.v):CL.cfg.area;
 const clSave=()=>{try{localStorage.setItem(CLK,JSON.stringify(CL.cfg))}catch(e){}};
 const addMinStr=(t,n)=>{const a=clMin(t)+n;return String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')};
 const clMin=t=>{const [a,b]=String(t).split(':').map(Number);return a*60+b};
@@ -2556,7 +2639,7 @@ function clRows(){const from=addDays(today(),-31),to=addDays(today(),61),rows=[]
   members.forEach(m=>Object.entries(m.times||{}).forEach(([d,t])=>{
     if(!t||!t.s||d<from||d>=to)return;
     const dur=t.e?clMin(t.e)-clMin(t.s):60;if(!(dur>0))return;
-    rows.push({session_date:d,start_time:t.s,duration_min:dur,venue:t.v||CL.cfg.venue})}));
+    rows.push({session_date:d,start_time:t.s,duration_min:dur,area:clTA(t)})}));
   rows.sort((a,b)=>(a.session_date+a.start_time)<(b.session_date+b.start_time)?-1:1);
   return {from,to,rows}}
 
@@ -2568,17 +2651,22 @@ async function clLoadVenues(){
 /* 同一場地同一時段，「其他教練」已經有誰（不含我自己） */
 function clOthers(d,v,s,e){
   const a=clMin(s),b=e?clMin(e):a+60,me=CL.user&&CL.user.id,names=[];
-  CL.vs.forEach(r=>{if(r.session_date==d&&r.venue==v&&r.coach_id!=me&&clMin(r.start_time)<b&&clMin(r.end_time)>a&&!names.includes(r.coach_name))names.push(r.coach_name)});
+  CL.vs.forEach(r=>{if(r.session_date==d&&r.area==v&&(r.kind=='class'||r.kind=='trial')&&r.coach_id!=me&&clMin(r.start_time)<b&&clMin(r.end_time)>a&&!names.includes(r.coach_name))names.push(r.coach_name)});
   return names}
-const clWarnText=(v,names)=>'⚠ '+CL_V[v]+' 這個時段已有 '+names.join('、')+' 在上課（加上你共 '+(names.length+1)+' 位，上限 '+CL_LIM+' 位），建議改排其他場地。';
+const clNeed=(v,o)=>o.length>=1&&o.length+1>=CL_A[v].cap;
+const clWarnText=(v,names)=>'⚠ '+CL_A[v].n+' 這個時段已有 '+names.join('、')+' 在上課（加上你共 '+(names.length+1)+' 位，上限 '+CL_A[v].cap+' 位），建議改排其他樓層。';
+/* 團課鎖定：二店 4 樓、南港瑜伽教室、南港核心床團課教室，團課時段不能排一對一／體驗課 */
+function clGroupHit(d,a,s,e){if(!CL_A[a]||!CL_A[a].lock||!s)return null;const x=clMin(s),y=e?clMin(e):x+60;return CL.vs.find(r=>r.kind=='group'&&r.session_date==d&&r.area==a&&clMin(r.start_time)<y&&clMin(r.end_time)>x)||null}
+const clLockText=(a,g)=>'⛔ '+CL_A[a].n+' 在 '+String(g.start_time).slice(0,5)+'–'+String(g.end_time).slice(0,5)+' 有團課「'+(g.title||'團課')+'」，這個時段不能排一對一或體驗課。';
 async function clSync(manual){
   if(!CL.db||!CL.user||CL.role!=='coach')return;
   const {from,to,rows}=clRows(),h=JSON.stringify(rows);
   if(!manual&&h===CL.lastHash)return;
   if(manual){CL.msg='同步中…';CL.err='';clRender()}
-  const {error}=await CL.db.rpc('sync_workbench_sessions',{p_from:from,p_to:to,p_rows:rows});
+  const {data,error}=await CL.db.rpc('sync_workbench_sessions',{p_from:from,p_to:to,p_rows:rows});
   if(error){CL.err=clErr('同步失敗',error)}
-  else{CL.lastHash=h;CL.last=new Date().toLocaleTimeString('zh-TW',{hour12:false});CL.msg='已同步 '+rows.length+' 堂（'+from+' ～ '+addDays(to,-1)+'），'+CL.last;CL.err=''}
+  else{const sk=(data&&data.skipped)||[];CL.lastHash=h;CL.last=new Date().toLocaleTimeString('zh-TW',{hour12:false});CL.msg='已同步 '+(rows.length-sk.length)+' 堂（'+from+' ～ '+addDays(to,-1)+'），'+CL.last;
+    CL.err=sk.length?'⛔ 有 '+sk.length+' 堂與團課衝突，沒有送出：'+sk.slice(0,6).map(x=>String(x.session_date).slice(5)+' '+x.start_time+' '+(CL_A[x.area]?CL_A[x.area].n:'')).join('、')+'。請改時段或樓層。':''}
   clRender();clLoadVenues()}
 function clSchedule(){if(!CL.cfg.auto||!CL.user||CL.role!=='coach')return;clearTimeout(CL.timer);CL.timer=setTimeout(()=>clSync(false),2500)}
 function clHook(){const s=store.save,d=store.del;store.save=async m=>{await s(m);clSchedule()};store.del=async id=>{await d(id);clSchedule()}}
@@ -2602,16 +2690,17 @@ async function clAddTrial(){
   const F=CL.f,code=(F.c||'').trim();
   if(!F.d||!F.t||!code){CL.tmsg='請填寫日期、開始時間和體驗者代號。';render();return}
   const go=async()=>{
-    const {error}=await CL.db.from('trial_sessions').insert({session_date:F.d,start_time:F.t,duration_min:Number(F.u),venue:F.s,store:F.s=='nangang'?'nangang':'banqiao',client_code:code,result:F.r});
+    const {error}=await CL.db.from('trial_sessions').insert({session_date:F.d,start_time:F.t,duration_min:Number(F.u),area:F.s,store:CL_A[F.s].g=='nangang'?'nangang':'banqiao',client_code:code,result:F.r});
     if(error){CL.tmsg=clErr('新增失敗',error);render();return}
     F.c='';CL.month=F.d.slice(0,7);await clLoadTrials();CL.tmsg='已新增，並已計入主管的統計。';render();clLoadVenues()};
   const t2=(()=>{const a=clMin(F.t)+Number(F.u);return String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')})();
+  const g=clGroupHit(F.d,F.s,F.t,t2);if(g){CL.tmsg=clLockText(F.s,g)+'（新增失敗）';render();return}
   const o=clOthers(F.d,F.s,F.t,t2);
-  if(o.length>=CL_LIM-1)ask(clWarnText(F.s,o)+'\n仍要新增嗎？',go,'仍要新增');else go()}
+  if(clNeed(F.s,o))ask(clWarnText(F.s,o)+'\n仍要新增嗎？',go,'仍要新增');else go()}
 async function clSetResult(id,v){
   const {error}=await CL.db.from('trial_sessions').update({result:v}).eq('id',id);
   if(error)CL.tmsg=clErr('更新失敗',error);await clLoadTrials();render()}
-function clSetVenue(v){CL.cfg.venue=v;CL.f.s=v;clSave();CL.lastHash='';clSync(true)}
+function clSetVenue(v){CL.cfg.area=v;CL.f.s=v;clSave();CL.lastHash='';clSync(true)}
 function clSetAuto(on){CL.cfg.auto=on;clSave();if(on)clSchedule();render()}
 function cloudHTML(){
   const top=topNav('cloud')+'<h1>體驗課與同步</h1>';
@@ -2619,11 +2708,11 @@ function cloudHTML(){
   const who=`<div class="card"><div class="split" style="align-items:center"><span><b>${esc(CL.name||CL.user.email)}</b> <span class="mut">${CL.role=='manager'?'主管':CL.role=='coach'?'教練':''}</span></span><button onclick="clLogout()" style="min-height:36px">登出</button></div>${CL.err?`<div class="warn" style="margin-top:6px">${esc(CL.err)}</div>`:''}</div>`;
   if(CL.role!=='coach')return top+who+'<div class="card mut">這個頁面給教練使用。主管請改用主管系統查看全部教練的資料。</div>';
   const {rows}=clRows(),st=CL.stat||{trials:0,attended:0,won:0,teaching_minutes:0},rate=st.attended>0?Math.round(st.won/st.attended*100)+'%':'—',F=CL.f;
-  const so=(cur)=>Object.entries(CL_V).map(([k,v])=>`<option value="${k}"${k==cur?' selected':''}>${v}</option>`).join('');
+  const so=clAreaOpts;
   const ro=(cur)=>Object.entries(CL_RES).map(([k,v])=>`<option value="${k}"${k==cur?' selected':''}>${v}</option>`).join('');
-  const prev=rows.filter(r=>r.session_date>=today()).slice(0,5).map(r=>`${r.session_date.slice(5)} ${esc(r.start_time)} ${r.duration_min}分 ${CL_V[r.venue]}`).join('<br>');
-  const cf=rows.filter(r=>r.session_date>=today()&&r.session_date<addDays(today(),15)).map(r=>({r,o:clOthers(r.session_date,r.venue,r.start_time,addMinStr(r.start_time,r.duration_min))})).filter(x=>x.o.length>=CL_LIM-1);
-  const warnCard=`<div class="card"><h2>場地提醒</h2>${cf.length?cf.slice(0,8).map(x=>`<div class="warn" style="margin:6px 0">${esc(x.r.session_date.slice(5))} ${esc(x.r.start_time)}　${esc(clWarnText(x.r.venue,x.o))}</div>`).join(''):'<div class="mut">未來 14 天你的課沒有場地衝突。</div>'}</div>`;
+  const prev=rows.filter(r=>r.session_date>=today()).slice(0,5).map(r=>`${r.session_date.slice(5)} ${esc(r.start_time)} ${r.duration_min}分 ${CL_A[r.area].n}`).join('<br>');
+  const cf=rows.filter(r=>r.session_date>=today()&&r.session_date<addDays(today(),15)).map(r=>({r,o:clOthers(r.session_date,r.area,r.start_time,addMinStr(r.start_time,r.duration_min)),g:clGroupHit(r.session_date,r.area,r.start_time,addMinStr(r.start_time,r.duration_min))})).filter(x=>x.g||clNeed(x.r.area,x.o));
+  const warnCard=`<div class="card"><h2>場地提醒</h2>${cf.length?cf.slice(0,8).map(x=>`<div class="warn" style="margin:6px 0">${esc(x.r.session_date.slice(5))} ${esc(x.r.start_time)}　${esc(x.g?clLockText(x.r.area,x.g):clWarnText(x.r.area,x.o))}</div>`).join(''):'<div class="mut">未來 14 天你的課沒有場地衝突或團課鎖定。</div>'}</div>`;
   return top+who+warnCard+
    `<div class="card"><h2>體驗課</h2><div class="row" style="align-items:center"><input id="clm" type="month" value="${esc(CL.month)}" onchange="clSetMonth(this.value)"></div>`+
    `<div class="row"><div class="card" style="margin:4px 0;text-align:center"><div class="big"><b>${st.trials}</b></div><div class="mut">體驗數</div></div><div class="card" style="margin:4px 0;text-align:center"><div class="big"><b>${st.won}</b></div><div class="mut">成交</div></div><div class="card" style="margin:4px 0;text-align:center"><div class="big"><b>${rate}</b></div><div class="mut">成功率</div></div></div>`+
@@ -2632,17 +2721,48 @@ function cloudHTML(){
    `<div class="row"><select onchange="CL.f.u=this.value">${[30,45,60,90].map(n=>`<option value="${n}"${n==F.u?' selected':''}>${n} 分鐘</option>`).join('')}</select><select onchange="CL.f.s=this.value">${so(F.s)}</select></div>`+
    `<input placeholder="體驗者代號（請勿填全名）" value="${esc(F.c)}" oninput="CL.f.c=this.value"><div class="row"><select onchange="CL.f.r=this.value">${ro(F.r)}</select></div>`+
    `<button class="pri" onclick="clAddTrial()">新增</button>${CL.tmsg?`<div class="${/失敗|請填寫/.test(CL.tmsg)?'warn':'mut'}" style="margin-top:6px">${esc(CL.tmsg)}</div>`:''}</div>`+
-   `<div class="card"><h2>本月清單</h2>${CL.trials.length?CL.trials.map(t=>`<div class="split" style="align-items:center;margin:8px 0"><span><b>${esc(t.session_date.slice(5))} ${esc(String(t.start_time).slice(0,5))}</b> ${esc(t.client_code)} <span class="mut">${CL_V[t.venue]||CL_ST[t.store]||''}</span></span><select style="flex:0 0 112px" onchange="clSetResult('${esc(t.id)}',this.value)">${ro(t.result)}</select></div>`).join(''):'<div class="mut">這個月還沒有體驗課。</div>'}</div>`+
+   `<div class="card"><h2>本月清單</h2>${CL.trials.length?CL.trials.map(t=>`<div class="split" style="align-items:center;margin:8px 0"><span><b>${esc(t.session_date.slice(5))} ${esc(String(t.start_time).slice(0,5))}</b> ${esc(t.client_code)} <span class="mut">${CL_A[t.area]?CL_A[t.area].n:CL_G[t.venue]||CL_ST[t.store]||''}</span></span><select style="flex:0 0 112px" onchange="clSetResult('${esc(t.id)}',this.value)">${ro(t.result)}</select></div>`).join(''):'<div class="mut">這個月還沒有體驗課。</div>'}</div>`+
    `<div class="card"><h2>上課時間同步</h2><div class="mut" style="margin-bottom:8px">把你在「課表」填的上課起迄時間和場地送到主管系統，讓即時狀態顯示「上課中」，也讓場地使用表知道誰在哪裡。每堂課的場地可以在「課表」逐堂選，沒選就用這裡的常用場地。</div>`+
-   `<div class="row" style="align-items:center"><div class="mut" style="flex:0 0 auto">常用場地</div><select onchange="clSetVenue(this.value)">${so(CL.cfg.venue)}</select></div>`+
+   `<div class="row" style="align-items:center"><div class="mut" style="flex:0 0 auto">常用樓層</div><select onchange="clSetVenue(this.value)">${so(CL.cfg.venue)}</select></div>`+
    `<label class="row" style="align-items:center"><input type="checkbox" style="flex:0 0 22px;width:22px;min-height:22px" ${CL.cfg.auto?'checked':''} onchange="clSetAuto(this.checked)"><span>修改後自動同步</span></label>`+
    `<button class="pri" onclick="clSync(true)">立即同步</button>${CL.msg?`<div class="mut" style="margin-top:6px">${esc(CL.msg)}</div>`:''}`+
    `<div class="mut" style="margin-top:10px"><b>會送出的內容</b>：只有日期、開始時間、時長、場地（目前 ${rows.length} 堂，近 31 天到未來 60 天）。<br><b>不會送出</b>：會員姓名、評估、訓練內容、備註。</div>${prev?`<div class="mut" style="margin-top:6px">接下來要送的：<br>${prev}</div>`:''}</div>`}
 
+const clCurV=(m,d)=>{const t=(m.times||{})[d]||{};return CL.pend&&CL.pend.k==m.id+'|'+d?CL.pend.v:clTA(t)};
+function clVenueChange(v){const m=cur(),d=sd(),t=(m.times||{})[d];CL.pend={k:m.id+'|'+d,v};if(t&&t.s&&!clGroupHit(d,v,t.s,t.e))saveTime();else render()}
+function clVenueWarn(m,d){
+  const t=(m.times||{})[d]||{},v=clCurV(m,d);
+  if(t.s&&CL.vs.length){const g=clGroupHit(d,v,t.s,t.e);if(g)return `<div class="warn" style="font-size:14px;margin-bottom:6px">${esc(clLockText(v,g))}${clTA(t)!=v?'（樓層尚未更換）':''}</div>`;const o=clOthers(d,v,t.s,t.e);if(clNeed(v,o))return `<div class="warn" style="font-size:14px;margin-bottom:6px">${esc(clWarnText(v,o))}</div>`}
+  return ''}
+/* 選定場地、這一天的全天使用條：綠＝1 位教練，橘＝2 位（已滿），紅＝3 位以上；下方藍條＝會員自主訓練；橘框＝你正在排的時段 */
+function clBar(m,d,v,t){
+  const note=x=>`<div class="mut" style="font-size:13px;margin:0 0 8px">${x}</div>`;
+  if(!CL.db||!CL.user)return note('連線並登入後，這裡會顯示'+CL_A[v].n+'全天的使用狀況。');
+  if(d<today()||d>=addDays(today(),31))return note('這個日期沒有場地資料（只提供今天起 31 天內）。');
+  const me=CL.user.id,items=[],walk=[],grp=[],cap=CL_A[v].cap,fm=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  CL.vs.forEach(r=>{if(r.session_date!=d||r.area!=v)return;const a=clMin(r.start_time),b=clMin(r.end_time);if(r.kind=='walkin')walk.push([a,b,r.headcount||0]);else if(r.kind=='group'){if(CL_A[v].lock)grp.push([a,b,r.title||'團課'])}else if(r.coach_id!=me)items.push([a,b,r.coach_name])});
+  members.forEach(x=>{if(x.id==m.id)return;const q=(x.times||{})[d];if(q&&q.s&&clTA(q)==v){const a=clMin(q.s),b=q.e?clMin(q.e):a+60;if(b>a)items.push([a,b,'我'])}});
+  let lo=360,hi=1380;items.concat(walk,grp).forEach(x=>{lo=Math.min(lo,Math.floor(x[0]/60)*60);hi=Math.max(hi,Math.ceil(x[1]/60)*60)});
+  const W=hi-lo,pc=x=>((Math.max(lo,Math.min(hi,x))-lo)/W*100).toFixed(2)+'%',wd=(a,b)=>((Math.min(hi,b)-Math.max(lo,a))/W*100).toFixed(2)+'%';
+  const segsOf=(arr,fn,css)=>{const cuts=[...new Set(arr.flatMap(x=>[x[0],x[1]]))].sort((a,b)=>a-b);let h='';
+    for(let i=0;i<cuts.length-1;i++){const a=cuts[i],b=cuts[i+1],cov=arr.filter(x=>x[0]<b&&x[1]>a),r=fn(cov);if(!r)continue;h+=`<div style="position:absolute;top:0;bottom:0;left:${pc(a)};width:${wd(a,b)};${css(r)}">${r.txt||''}</div>`}return h};
+  const coachSegs=segsOf(items,cov=>{const n=new Set(cov.map(x=>x[2])).size;return n?{n}:null},r=>'background:'+(r.n>cap?'rgba(217,58,43,.85)':r.n==cap?'rgba(217,146,10,.85)':'rgba(31,157,99,.6)'));
+  const grpSegs=grp.map(x=>`<div style="position:absolute;top:0;bottom:0;left:${pc(x[0])};width:${wd(x[0],x[1])};background:rgba(120,90,200,.7);color:#fff;font-size:10px;line-height:20px;text-align:center;overflow:hidden">團</div>`).join('');
+  const walkSegs=segsOf(walk,cov=>{const n=cov.reduce((a,x)=>a+x[2],0);return n?{n,txt:n}:null},()=>'background:rgba(63,111,216,.6);font-size:10px;line-height:11px;color:#fff;text-align:center;overflow:hidden');
+  let mk='';if(t&&t.s){const a=clMin(t.s),b=t.e?clMin(t.e):a+60;if(b>a)mk=`<div style="position:absolute;top:-3px;bottom:-3px;left:${pc(a)};width:${wd(a,b)};border:2px solid var(--ac2);border-radius:4px;box-sizing:border-box"></div>`}
+  let ticks='';for(let h=Math.ceil(lo/60);h*60<=hi;h++)if(h%3==0)ticks+=`<span style="position:absolute;left:${pc(h*60)};transform:translateX(-50%)">${h}</span>`;
+  const det=items.slice().sort((a,b)=>a[0]-b[0]).slice(0,8).map(x=>`${esc(x[2])} ${fm(x[0])}–${fm(x[1])}`).join('、'),
+    gdet=grp.slice().sort((a,b)=>a[0]-b[0]).map(x=>`${esc(x[2])} ${fm(x[0])}–${fm(x[1])}`).join('、'),
+    wdet=walk.slice().sort((a,b)=>a[0]-b[0]).slice(0,4).map(x=>`${fm(x[0])}–${fm(x[1])} ${x[2]}位`).join('、');
+  return `<div style="margin:0 0 8px"><div class="mut" style="font-size:13px;margin-bottom:4px"><b>${CL_A[v].n}（上限 ${cap} 位）　${d.slice(5)}</b> 全天使用狀況</div>`+
+   `<div style="position:relative;height:22px;background:var(--in);border:1px solid var(--bd);border-radius:6px">${coachSegs}${grpSegs}${mk}</div>`+
+   `<div style="position:relative;height:11px;margin-top:3px;background:var(--in);border-radius:3px;overflow:hidden">${walkSegs}</div>`+
+   `<div style="position:relative;height:16px;font-size:11px;color:var(--mut);margin-top:2px">${ticks}</div>`+
+   `<div class="mut" style="font-size:12px;line-height:1.5">${gdet?'⛔ 團課鎖定：'+gdet+'<br>':''}${det?'已排：'+det:'這個樓層這天還沒有教練排課'}${wdet?'<br>自主訓練：'+wdet:''}</div>`+
+   `<div class="mut" style="font-size:11px;margin-top:2px"><span style="color:#1f9d63">■</span> 未滿　<span style="color:#d9920a">■</span> 已滿　<span style="color:#d93a2b">■</span> 超額　<span style="color:#7a5ac8">■</span> 團課鎖定　<span style="color:#3f6fd8">■</span> 會員自主訓練　<span style="color:#f26a1b">□</span> 你選的時段</div></div>`}
 function clVenueRow(m,d){
-  const t=(m.times||{})[d]||{},v=t.v||CL.cfg.venue;
-  let w='';if(t.s&&CL.vs.length){const o=clOthers(d,v,t.s,t.e);if(o.length>=CL_LIM-1)w=`<div class="warn" style="font-size:14px;margin-bottom:6px">${esc(clWarnText(v,o))}</div>`}
-  return `<div class="row" style="align-items:center;margin:0 0 6px"><div class="mut" style="flex:0 0 auto">場地</div><select id="ctv" onchange="saveTime()">${Object.entries(CL_V).map(([k,n])=>`<option value="${k}"${k==v?' selected':''}>${n}</option>`).join('')}</select></div>${w}`}
+  const t=(m.times||{})[d]||{},v=clCurV(m,d);
+  return `<div class="row" style="align-items:center;margin:0 0 6px"><div class="mut" style="flex:0 0 auto">樓層</div><select id="ctv" onchange="clVenueChange(this.value)">${clAreaOpts(v)}</select></div>`+clBar(m,d,v,t)}
 /* ===== 登入後才啟動工作台；資料只存在這台裝置，且只屬於第一位登入的教練 ===== */
 function wbOwner(uid){return new Promise(ok=>{
   const q=indexedDB.open('coach-local',1);
