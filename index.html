@@ -2585,7 +2585,7 @@ function logsHTML(m){
   const g={};m.logs.forEach((l,i)=>(g[l.d]=g[l.d]||[]).push([l,i]));const all=Object.keys(g).sort().reverse(),ks=all.slice(0,view.lall?9999:20),W=['日','一','二','三','四','五','六'];
   return `<h2 style="margin:16px 2px 0">最近紀錄</h2>`+(ks.length?ks.map(d=>`<div class="card"><div class="split"><b>${esc(d)}</b><span class="mut">週${W[new Date(d+'T00:00').getDay()]}｜${g[d].length} 個動作</span></div>`+g[d].map(([l,i])=>view.le===i&&view.lw=='r'?logEditHTML(m,i):`<div class="split" style="margin:6px 0;align-items:center"><span style="flex:1">${esc(l.ex)} ${l.kg!=null?esc(l.kg)+'kg×'+esc(l.sets)+'×'+esc(l.reps):''}${l.rpe!=null?' RPE'+esc(l.rpe):''}${l.sore?` <span class="warn">${esc(l.sore)}${l.pain!=null?' '+esc(l.pain)+'/10':''}</span>`:''}${l.note?`<div class="mut">${esc(l.note)}</div>`:''}</span><button class="ib" onclick="editLog(${i},'r')">✎</button></div>`).join('')+`</div>`).join('')+(all.length>20?`<button style="width:100%" onclick="view.lall=!view.lall;render()">${view.lall?'只顯示最近 20 天':'顯示更早的紀錄（共 '+all.length+' 天）'}</button>`:''):'<div class="card mut">還沒有紀錄</div>');
 }
-const navTo=p=>{if(!document.getElementById('sys').hidden)SYS.closeBoard();go(p)};
+const navTo=p=>{if(!document.getElementById('sys').hidden)SYS.closeBoard();go(p);if(p=='home')pcAuto()};
 const topNav=c=>`<div class="row"><button class="${c=='board'?'pri':''}" onclick="SYS.openBoard()" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('board',2)}看板</button><button class="${c=='home'?'pri':''}" onclick="navTo('home')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('home',2)}總覽</button><button class="${c=='list'?'pri':''}" onclick="navTo('list')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('people',2)}會員</button><button class="${c=='cloud'?'pri':''}" onclick="navTo('cloud')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('bolt',2)}體驗課</button></div>`;
 const openTrain=(id,d)=>{view={p:'m',id,tab:4,sd:d,td:d,cm:d.slice(0,7)};render();scrollTo(0,0)};
 const openDay=(id,d)=>{view={p:'m',id,tab:3,sd:d,cm:d.slice(0,7)};render();scrollTo(0,0)};
@@ -2608,41 +2608,42 @@ function calItems(){const o={},add=(d,x)=>(o[d]=o[d]||[]).push(x);
 const hcSel=d=>{view.hd=d;render()};
 const hcNav=n=>{const [y,mo]=(view.hm||today().slice(0,7)).split('-').map(Number),x=new Date(y,mo-1+n,1);view.hm=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');view.hd=view.hm==today().slice(0,7)?today():view.hm+'-01';render();clLoadCalT(view.hm)};
 function homeCal(){
-  const cm=view.hm||today().slice(0,7),d=view.hd||today(),[Y,M]=cm.split('-').map(Number),fi=new Date(Y,M-1,1).getDay(),n=new Date(Y,M,0).getDate(),I=calItems(),W=['日','一','二','三','四','五','六'],L=I[d]||[];
+  const cm=view.hm||today().slice(0,7),d=view.hd||today(),[Y,M]=cm.split('-').map(Number),fi=new Date(Y,M-1,1).getDay(),n=new Date(Y,M,0).getDate(),I=calItems(),H=pcItems(),W=['日','一','二','三','四','五','六'],L=(I[d]||[]).concat(H[d]||[]).sort((a,b)=>{const f=x=>x.ph&&!x.s?'00':x.s||'99';return f(a)<f(b)?-1:f(a)>f(b)?1:0});
   let c='';for(let i=0;i<fi;i++)c+='<div></div>';let tot=0;
-  for(let k=1;k<=n;k++){const ds=cm+'-'+String(k).padStart(2,'0'),on=ds==d,q=(I[ds]||[]).length;tot+=q;
-    c+=`<button onclick="hcSel('${ds}')" aria-label="${M}月${k}日，${q} 堂" style="padding:4px 0;min-height:50px;line-height:1.3;${on?'background:var(--pb1);color:#fff;border-color:var(--pb1)':ds==today()?'border-color:var(--ac)':''}">${k}<div style="font-size:11px;height:14px;color:${on?'#fff':'var(--ac2)'}">${q?q+' 堂':''}</div></button>`}
+  for(let k=1;k<=n;k++){const ds=cm+'-'+String(k).padStart(2,'0'),on=ds==d,q=(I[ds]||[]).length,ph=(H[ds]||[]).length;tot+=q;
+    c+=`<button onclick="hcSel('${ds}')" aria-label="${M}月${k}日，${q} 堂${ph?'，手機行程 '+ph+' 個':''}" style="padding:4px 0;min-height:50px;line-height:1.3;${on?'background:var(--pb1);color:#fff;border-color:var(--pb1)':ds==today()?'border-color:var(--ac)':''}">${k}<div style="font-size:11px;height:14px;color:${on?'#fff':'var(--ac2)'};white-space:nowrap">${q?q+' 堂':''}${ph?`<span style="color:${on?'#fff':'var(--ok)'}">●</span>`:''}</div></button>`}
   return `<div class="card"><h2>行事曆</h2><div class="split" style="align-items:center"><button onclick="hcNav(-1)" aria-label="上個月">‹</button><span><b>${Y}年${M}月</b> <span class="mut">共 ${tot} 堂</span></span><button onclick="hcNav(1)" aria-label="下個月">›</button></div>`+
    `<div class="mut" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center">${W.map(x=>`<div>${x}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px">${c}</div>`+
    `<div style="margin-top:12px"><b>${d==today()?'今天　':''}${esc(d.slice(5))}（週${W[new Date(d+'T00:00').getDay()]}）</b></div>`+
-   (L.length?L.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><span class="tm">${x.s?esc(x.s)+'–'+esc(x.e):'未填時間'}</span><b>${esc(x.n)}</b>${x.a?` <span class="mut">${esc(x.a)}</span>`:''}${x.x.length?`<div class="mut">${x.x.map(esc).join('、')}</div>`:''}${x.k?`<div class="mut">備註：${esc(x.k)}</div>`:''}</div>`).join(''):'<div class="mut" style="margin-top:4px">這天沒有排課</div>')+
-   `<div class="mut" style="margin-top:8px">這裡只能看。要改時間或內容，請到會員的「課表」。</div>`+calSub()+`</div>`}
-/* 手機行事曆訂閱 */
-const calUrl=()=>CL_URL+'/functions/v1/calendar?t='+CL.cfg.cal;
-function calSub(){const box=x=>`<details style="margin-top:10px;border-top:1px solid var(--bd);padding-top:10px"${view.co?' open':''} ontoggle="view.co=this.open"><summary style="cursor:pointer;font-weight:600;min-height:32px">加到手機行事曆${CL.cfg.cal?' <span class="up">已開啟</span>':''}</summary>${x}${CL.calMsg?`<div class="warn" style="margin-top:8px">${esc(CL.calMsg)}</div>`:''}</details>`;
-  if(!CL.db||!CL.user)return box('<div class="mut">需要連線才能設定。</div>');
-  if(!CL.cfg.cal)return box(`<div class="mut" style="margin:6px 0">開啟後會把上課日期、時間、場地存到雲端，並產生你專屬的訂閱網址。手機行事曆只能看，不能改。</div><button class="pri" onclick="calOpen()">開啟手機行事曆</button>`);
-  return box((CL.calOk?`<a class="pri" href="${esc(calUrl().replace('https:','webcal:'))}" style="display:block;text-align:center;text-decoration:none;border-radius:12px;padding:10px 12px;box-sizing:border-box;margin-top:8px">加入 iPhone／iPad 行事曆</a><div class="row"><button onclick="calCopy()">複製訂閱網址</button><button onclick="calClose()" class="warn">關閉訂閱</button></div>`
-   :`<div class="row"><button class="pri" onclick="calCheck()">檢查連線</button><button onclick="calClose()" class="warn">關閉訂閱</button></div>`)+
-   `<label class="row" style="align-items:center"><input type="checkbox" style="flex:0 0 22px;width:22px;min-height:22px" ${CL.cfg.calN?'checked':''} onchange="calName(this.checked)"><span>標題加上會員名字的第一個字（會存到雲端）</span></label>`+
-   `<div class="mut">目前顯示：${CL.cfg.calN?'上課（王）':'上課'}。有網址的人都看得到你的課表，請不要外傳；外流時關閉再重開，就會換新網址。${CL.calLast?'<br>上次送出 '+esc(CL.calLast)+'。':''}</div>`)}
-const calErr=(p,e)=>['PGRST202','PGRST205'].includes(e.code)?p+'：請先在 Supabase 執行 calendar.sql。':clErr(p,e);
-async function calOpen(){const {data,error}=await CL.db.rpc('calendar_open');if(error){CL.calMsg=calErr('開啟失敗',error);render();return}
-  CL.cfg.cal=data;clSave();CL.lastCal=null;await clSyncCal(true);if(!CL.calMsg)await calCheck()}
-async function calCheck(){let ok=false;try{const q=await fetch(calUrl());ok=q.ok&&(await q.text()).startsWith('BEGIN:VCALENDAR')}catch(e){}
-  CL.calOk=ok;CL.calMsg=ok?'':'還連不到行事曆。請確認 Supabase 的 Edge Function「calendar」已部署，而且 Verify JWT 已關閉。';render()}
-async function calCopy(){CL.calMsg=(await copyText(calUrl()))?'已複製訂閱網址。':'複製失敗，請再試一次。';render()}
-function calClose(){ask('關閉後網址會失效，雲端上的行事曆資料也會刪除。確定關閉？',async()=>{const {error}=await CL.db.rpc('calendar_close');if(error)CL.calMsg=calErr('關閉失敗',error);else{delete CL.cfg.cal;clSave();CL.calOk=false;CL.lastCal=null;CL.calLast='';CL.calMsg='已關閉。手機上的「教練課表」請自行移除。'}render()},'確定關閉')}
-function calName(on){CL.cfg.calN=on;clSave();clSyncCal(true).then(render)}
-/* 送到雲端給手機行事曆用的資料：日期、時間、時長、場地、標題。沒開啟訂閱就不送 */
-function calRows(){const a=addDays(today(),-31),b=addDays(today(),93),o=[];
-  members.forEach(m=>Object.entries(m.times||{}).forEach(([d,t])=>{if(!t||!t.s||d<a||d>=b)return;const u=t.e?clMin(t.e)-clMin(t.s):60;if(u>0)o.push({session_date:d,start_time:t.s,duration_min:u,area:clTA(t),title:'上課'+(CL.cfg.calN&&m.name?'（'+[...m.name.trim()][0]+'）':'')})}));
-  return o.sort((x,y)=>(x.session_date+x.start_time+x.title)<(y.session_date+y.start_time+y.title)?-1:1)}
-async function clSyncCal(manual){if(!CL.cfg.cal)return;const rows=calRows(),h=JSON.stringify(rows);if(!manual&&h===CL.lastCal)return;
-  const {data,error}=await CL.db.rpc('sync_calendar',{p_rows:rows});
-  if(error)CL.calMsg=calErr('行事曆送出失敗',error);
-  else if(data<0){delete CL.cfg.cal;clSave();CL.calOk=false;CL.calMsg='訂閱已在其他裝置關閉。'}
-  else{CL.lastCal=h;CL.calMsg='';CL.calLast=new Date().toLocaleTimeString('zh-TW',{hour12:false})}}
+   (L.length?L.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><span class="tm">${esc(pcTime(x))}</span><b>${esc(x.n)}</b>${x.ph?' <span style="color:var(--ok);font-size:12px;font-weight:700">● 手機</span>':''}${x.a?` <span class="mut">${esc(x.a)}</span>`:''}${x.x.length?`<div class="mut">${x.x.map(esc).join('、')}</div>`:''}${x.k?`<div class="mut">備註：${esc(x.k)}</div>`:''}</div>`).join(''):'<div class="mut" style="margin-top:4px">這天沒有排課或行程</div>')+
+   `<div class="mut" style="margin-top:8px">這裡只能看。課程請到會員的「課表」改${PC.url?'；<span style="color:var(--ok)">●</span> 手機行程請在手機上改':''}。</div>`+calSub()+`</div>`}
+/* 手機行事曆 → 這裡（只讀）。連結和行程只存在這台裝置；讀取時經過 Supabase 的 phone-calendar 轉送，不會留存 */
+const PCK='coach-phonecal';let PC={url:'',ev:[],at:0},pcMsg='',pcBusy=false;
+try{Object.assign(PC,JSON.parse(localStorage.getItem(PCK)||'{}'))}catch(e){}
+const pcSave=()=>{try{PC.url?localStorage.setItem(PCK,JSON.stringify(PC)):localStorage.removeItem(PCK)}catch(e){}};
+const PCERR={badurl:'這不是 iCloud 公開行事曆的連結。連結應該是 webcal:// 開頭，中間有 icloud.com/published。',notpublic:'讀不到這個行事曆。請確認手機上的「公開行事曆」還開著，再重新複製連結。',toobig:'這個行事曆的內容太多，讀不進來。請另外開一個行事曆分享。',auth:'登入狀態過期了，請重新登入。',unreachable:'暫時連不到 iCloud，請稍後再試。'};
+const pcDraw=()=>{if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb')&&!(document.activeElement&&document.activeElement.id=='pcu'))render()};
+async function pcLoad(url){
+  if(!CL.db||!CL.user){pcMsg='需要連線才能更新。';pcDraw();return false}
+  if(pcBusy)return false;pcBusy=true;pcDraw();let ok=false;
+  try{const {data,error}=await CL.db.functions.invoke('phone-calendar',{body:{url}});
+    if(error||!data)pcMsg=navigator.onLine?'連不到讀取功能。請確認 Supabase 的 Edge Function「phone-calendar」已經部署。':'目前沒有網路，先顯示上次的行程。';
+    else if(data.error)pcMsg=PCERR[data.error]||PCERR.unreachable;
+    else{PC={url,ev:data.events||[],at:Date.now()};pcSave();pcMsg='';ok=true}}
+  catch(e){pcMsg=PCERR.unreachable}
+  pcBusy=false;pcDraw();return ok}
+const pcAuto=()=>{if(PC.url&&CL.user&&Date.now()-PC.at>3e5)pcLoad(PC.url)};
+async function pcAdd(){const u=V('pcu').trim();if(!u){pcMsg='請先貼上連結。';render();return}document.activeElement&&document.activeElement.blur();view.pu=u;if(await pcLoad(u)){view.pu='';render()}}
+function pcOff(){ask('移除後，這台裝置上的手機行程會一起清掉。手機裡的行程不受影響。確定移除？',()=>{PC={url:'',ev:[],at:0};pcSave();pcMsg='已移除。如果不再需要，記得到手機把「公開行事曆」關掉。';render()},'確定移除')}
+/* 手機行程依日期分好；跨日的行程每天都列 */
+function pcItems(){const o={};PC.ev.forEach(x=>{const a=x.s.slice(0,10),last=x.a?(x.e>a?addDays(x.e,-1):a):(x.e.slice(11)=='00:00'&&x.e.slice(0,10)>a?addDays(x.e.slice(0,10),-1):x.e.slice(0,10));
+  for(let d=a,i=0;d<=last&&i<400;d=addDays(d,1),i++)(o[d]=o[d]||[]).push({s:x.a||d>a?'':x.s.slice(11),e:x.a?'':d<last?'':x.e.slice(11)=='00:00'?'24:00':x.e.slice(11),n:x.t,a:x.l,x:[],k:'',ph:1,al:x.a||(d>a&&d<last)})});return o}
+const pcTime=x=>x.al?'整天':x.ph?(x.s&&x.e?(x.s==x.e?x.s:x.s+'–'+x.e):x.s?x.s+' 起':'到 '+x.e):x.s?x.s+'–'+x.e:'未填時間';
+function calSub(){return `<details style="margin-top:10px;border-top:1px solid var(--bd);padding-top:10px"${view.co?' open':''} ontoggle="view.co=this.open"><summary style="cursor:pointer;font-weight:600;min-height:32px">手機行事曆${PC.url?' <span class="up">已連結</span>':''}</summary>`+
+  (PC.url?`<div class="mut">${pcBusy?'更新中…':PC.at?'上次更新 '+fmtT(PC.at):''}</div><div class="row"><button class="pri" onclick="pcLoad(PC.url)"${pcBusy?' disabled':''}>立即更新</button><button class="warn" onclick="pcOff()">移除連結</button></div>`
+   :`<div class="mut">在 iPhone 打開「行事曆」App → 下方「行事曆」→ 點要分享的行事曆旁邊的 ⓘ → 打開「公開行事曆」→「分享連結」→「拷貝」，再貼到這裡。</div><input id="pcu" style="margin-top:8px" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="webcal://…icloud.com/published/…" value="${esc(view.pu||'')}" oninput="view.pu=this.value"><button class="pri" style="margin-top:8px" onclick="pcAdd()"${pcBusy?' disabled':''}>${pcBusy?'讀取中…':'連結'}</button>`)+
+  (pcMsg?`<div class="warn" style="margin-top:8px">${esc(pcMsg)}</div>`:'')+
+  `<div class="mut" style="margin-top:8px">連結和行程只存在這台裝置，主管和其他教練看不到。</div></details>`}
 /* 行事曆上某個月的體驗課 */
 async function clLoadCalT(mo){if(!CL.db||!CL.user)return;const f=mo+'-01',n=addDays(addDays(f,31).slice(0,7)+'-01',0);
   const a=await CL.db.from('trial_sessions').select('*').gte('session_date',f).lt('session_date',n);
@@ -2858,7 +2859,7 @@ const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未
 const CL_A={yi1:{n:'一店 1 樓',g:'yi',cap:2},yi2:{n:'一店 2 樓',g:'yi',cap:1},er2:{n:'二店 2 樓',g:'er',cap:2},er3:{n:'二店 3 樓',g:'er',cap:2},er4:{n:'二店 4 樓（核心床）',g:'er',cap:1,lock:1},ng_pt:{n:'南港 私人教學課程空間',g:'nangang',cap:3},ng_yoga:{n:'南港 瑜伽教室',g:'nangang',cap:2,lock:1},ng_core:{n:'南港 核心床團課教室',g:'nangang',cap:2,lock:1}};
 const clArea=x=>CL_A[x]?x:({yi:'yi1',er:'er2',nangang:'ng_pt'})[x]||'yi1';
 const clAreaOpts=cur=>Object.keys(CL_G).map(g=>`<optgroup label="${CL_G[g]}">`+Object.keys(CL_A).filter(k=>CL_A[k].g==g).map(k=>`<option value="${k}"${k==cur?' selected':''}>${CL_A[k].n}</option>`).join('')+'</optgroup>').join('');
-const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',calT:{},calMsg:'',calOk:false,calLast:'',lastCal:null,timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
+const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',calT:{},timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
 try{Object.assign(CL.cfg,JSON.parse(localStorage.getItem(CLK)||'{}'))}catch(e){}
 CL.cfg.area=clArea(CL.cfg.area||CL.cfg.venue);delete CL.cfg.venue;
 CL.f.s=CL.cfg.area;
@@ -2912,7 +2913,6 @@ const clLockText=(a,g)=>'⛔ '+CL_A[a].n+' 在 '+String(g.start_time).slice(0,5)
 async function clSync(manual){
   if(!CL.db||!CL.user||CL.role!=='coach')return;
   const ns=await clSyncNotes(manual);if(!CL.user)return;
-  await clSyncCal(manual);if(!CL.user)return;
   const {from,to,rows}=clRows(),h=JSON.stringify(rows);
   if(!manual&&h===CL.lastHash){if(ns)clLoadVenues();return}
   if(manual){CL.msg='同步中…';CL.err='';clRender()}
@@ -2926,11 +2926,11 @@ function clHook(){const s=store.save,d=store.del;store.save=async m=>{await s(m)
 async function clStart(m){
   CL.db=window.SYS&&window.SYS.db;if(!CL.db)return;
   CL.user={id:m.id};CL.name=m.name;CL.role='coach';CL.err='';
-  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadCalT(view.hm||today().slice(0,7));if(CL.cfg.cal)calCheck0()}
-/* 開啟過訂閱的，進來時安靜地確認一次連線 */
-async function calCheck0(){try{const q=await fetch(calUrl());CL.calOk=q.ok}catch(e){}if(WB.on&&view.p=='home')render()}
+  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadCalT(view.hm||today().slice(0,7));pcAuto();
+  /* 舊版曾把課表送到雲端給手機訂閱，這功能已移除，開啟過的自動關閉並刪掉雲端資料 */
+  if(CL.cfg.cal){const {error}=await CL.db.rpc('calendar_close');if(!error){delete CL.cfg.cal;delete CL.cfg.calN;clSave()}}}
 function clInit(){
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){clSchedule();clLoadVenues()}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){clSchedule();clLoadVenues();pcAuto()}});
   addEventListener('online',()=>{if(WB.me&&WB.on&&!CL.user)clStart(WB.me)})}
 const CL_WD=['','週一','週二','週三','週四','週五','週六','週日'];
 async function clLoadAvail(){
@@ -3004,7 +3004,7 @@ function cloudHTML(){
    `<div class="row" style="align-items:center"><div class="mut" style="flex:0 0 auto">常用樓層</div><select onchange="clSetVenue(this.value)">${so(CL.cfg.venue)}</select></div>`+
    `<label class="row" style="align-items:center"><input type="checkbox" style="flex:0 0 22px;width:22px;min-height:22px" ${CL.cfg.auto?'checked':''} onchange="clSetAuto(this.checked)"><span>修改後自動同步</span></label>`+
    `<button class="pri" onclick="clSync(true)">立即同步</button>${CL.msg?`<div class="mut" style="margin-top:6px">${esc(CL.msg)}</div>`:''}`+
-   `<div class="mut" style="margin-top:10px"><b>會送出的內容</b>：日期、開始時間、時長、場地（目前 ${rows.length} 堂，近 31 天到未來 60 天），以及你在「課表」寫的場地備註（目前 ${clNoteRows().length} 則，今天起 60 天內）。${CL.cfg.cal?'你開啟了手機行事曆，所以也會送出未來 3 個月的上課時間和場地'+(CL.cfg.calN?'，以及會員名字的第一個字':'')+'。':''}<br><b>不會送出</b>：會員全名、評估、訓練內容、動作和訓練的備註。</div>${prev?`<div class="mut" style="margin-top:6px">接下來要送的：<br>${prev}</div>`:''}</div>`}
+   `<div class="mut" style="margin-top:10px"><b>會送出的內容</b>：日期、開始時間、時長、場地（目前 ${rows.length} 堂，近 31 天到未來 60 天），以及你在「課表」寫的場地備註（目前 ${clNoteRows().length} 則，今天起 60 天內）。<br><b>不會送出</b>：會員姓名、評估、訓練內容、動作和訓練的備註。</div>${prev?`<div class="mut" style="margin-top:6px">接下來要送的：<br>${prev}</div>`:''}</div>`}
 
 const clCurV=(m,d)=>{const t=(m.times||{})[d]||{};return CL.pend&&CL.pend.k==m.id+'|'+d?CL.pend.v:clTA(t)};
 function clVenueChange(v){const m=cur(),d=sd(),t=(m.times||{})[d];CL.pend={k:m.id+'|'+d,v};if(t&&t.s&&!clGroupHit(d,v,t.s,t.e))saveTime();else clPaint()}
@@ -3058,7 +3058,7 @@ WB.start=async function(me,offline){
   else{render()}
   if(!offline)clStart(me)};
 WB.back=function(){render();scrollTo(0,0);if(!CL.user&&WB.me&&navigator.onLine)clStart(WB.me)};
-WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.calT={};CL.lastCal=null;CL.calOk=false;CL.calMsg='';CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
+WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.calT={};CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
 
 </script>
 </body>
