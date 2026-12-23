@@ -143,6 +143,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .ann.old{opacity:.6}
 #sys #ann-form{margin-bottom:14px}
 #sys #ann-form .btn-row button{flex:1}
+#sys .avgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;align-items:start}
+#sys .avcard{border:1px solid var(--bd);border-radius:14px;padding:12px 14px;background:var(--in)}
+#sys .avcard b{display:block;font-size:16px;margin-bottom:4px}
+#sys .avline{display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--bd)}
+#sys .avline>span:first-child{flex:0 0 auto;font-weight:600;color:var(--mut)}
+#sys .avline>span:last-child{display:flex;flex-wrap:wrap;gap:2px 14px}
+#sys .avline i{font-style:normal;white-space:nowrap;font-variant-numeric:tabular-nums}
 #sys .pie{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 #sys .pie svg{width:150px;height:150px;flex:0 0 auto}
 #sys .pie path,#sys .pie circle{stroke:var(--card);stroke-width:2}
@@ -152,6 +159,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .pie li span{flex:1}
 #sys .pie li b{font-variant-numeric:tabular-nums}
 #sys details.vnote summary{cursor:pointer;padding:4px 0}
+#sys .wname{white-space:normal;min-width:130px;max-width:260px;overflow-wrap:anywhere}
 #sys td.ov-full{background:rgba(217,146,10,.18);font-weight:600}
 #sys .v-group{border-color:#5b7fd6;background:rgba(91,127,214,.14)}
 #sys .v-group .vtag{color:#3d63c0}
@@ -295,12 +303,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     </div>
     <p class="muted">由教練在「體驗課」分頁自己填，每週固定。有新體驗者時，可依星期與時段挑教練。</p>
     <p id="avail-error" class="error" role="alert"></p>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>星期</th><th>時段</th><th>教練</th></tr></thead>
-        <tbody id="avail-body"></tbody>
-      </table>
-    </div>
+    <div id="avail-body" class="avgrid"></div>
     <p id="avail-empty" class="empty" hidden>還沒有教練填可接體驗的時段。</p>
   </div>
 
@@ -574,7 +577,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     lost: "未成交",
     no_show: "未到"
   };
-  const SOURCES = { online: "網路", walk_in: "自己走來店", referral: "轉介紹" };
+  const SOURCES = { online: "網路", walk_in: "來店", referral: "轉介" };
   const STORES = { banqiao: "板橋", nangang: "南港" };
   // 場地（樓層）：cap＝同一時段教練人數上限；lock＝團課時段鎖定（不能排一對一）；nw＝不開放自主訓練
   const AREAS = {
@@ -1130,12 +1133,25 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     const minToHHMM = (m) => pad2(Math.floor(m / 60)) + ":" + pad2(m % 60);
     let venueRows = [];
     let venueNotes = [];
+    let venueWalk = null; // 當天的自主訓練預約（含會員姓名）；null＝讀不到，只顯示人數
 
     const overlap = (r, from, to) => toMin(r.start_time) < to && toMin(r.end_time) > from;
     function walkinsAt(rows, area, from, to) {
       let n = 0;
       rows.forEach((r) => { if (r.kind === "walkin" && r.area === area && overlap(r, from, to)) n += r.headcount || 0; });
       return n;
+    }
+    // 「自主訓練：王小明、李小華 2 位」；沒有人時回傳空字串
+    function walkinText(rows, area, from, to) {
+      const n = walkinsAt(rows, area, from, to);
+      if (!n) return "";
+      const list = (venueWalk || []).filter((w) => {
+        const a = toMin(w.start_time);
+        return w.area === area && a < to && a + w.duration_min > from;
+      });
+      return list.length
+        ? "自主訓練：" + list.map((w) => (w.member_name || "未填姓名") + (w.headcount > 1 ? " " + w.headcount + " 位" : "")).join("、")
+        : "自主訓練 " + n + " 位";
     }
     function coachesAt(rows, area, from, to) {
       const names = [];
@@ -1181,9 +1197,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const date = $("venue-date").value || tpeNow().date;
       const next = new Date(date + "T00:00:00Z");
       next.setUTCDate(next.getUTCDate() + 1);
-      const [{ data, error }, nt] = await Promise.all([
+      const [{ data, error }, nt, wk] = await Promise.all([
         db.rpc("venue_sessions", { p_from: date, p_to: next.toISOString().slice(0, 10) }),
-        db.from("session_notes").select("coach_id, session_date, start_time, area, note").eq("session_date", date)
+        db.from("session_notes").select("coach_id, session_date, start_time, area, note").eq("session_date", date),
+        db.from("walkin_sessions").select("start_time, duration_min, area, member_name, headcount").eq("session_date", date).order("start_time", { ascending: true })
       ]);
       if (error) {
         $("venue-error").textContent = errText("讀取場地使用失敗", error);
@@ -1191,6 +1208,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       }
       $("venue-error").textContent = nt.error ? errText("讀取備註失敗", nt.error) : "";
       venueNotes = nt.data || [];
+      venueWalk = wk.error ? null : wk.data || [];
       venueRows = data || [];
       renderVenues();
     }
@@ -1228,7 +1246,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
             if (!A.nw) {
               const side = document.createElement("span");
               side.className = "vside";
-              side.textContent = "自主訓練 " + walkinsAt(venueRows, k, now.min, now.min + 1) + " 位";
+              side.textContent = walkinText(venueRows, k, now.min, now.min + 1) || "自主訓練 0 位";
               card.appendChild(side);
             }
             const nl = notesAt(venueRows, k, now.min, now.min + 1);
@@ -1262,7 +1280,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
           const A = AREAS[k];
           const grp = A.lock ? groupAt(rows, k, s0, e0) : null;
           const names = coachesAt(rows, k, s0, e0);
-          return { k, A, grp, names, notes: notesAt(rows, k, s0, e0), lv: levelOf(names.length, A.cap), wk: A.nw ? 0 : walkinsAt(rows, k, s0, e0) };
+          return { k, A, grp, names, notes: notesAt(rows, k, s0, e0), lv: levelOf(names.length, A.cap), wk: A.nw ? "" : walkinText(rows, k, s0, e0) };
         });
         const sig = cells.map((c) => (c.grp ? c.grp.title + c.grp.coach_name : "") + "|" + c.names.join(",") + "|" + c.wk + "|" + c.notes.join(";")).join("#");
         const last = segs[segs.length - 1];
@@ -1280,8 +1298,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
           const td = cell(txt);
           if (wk) {
             const side = document.createElement("span");
-            side.className = "vside";
-            side.textContent = "自主訓練 " + wk + " 位";
+            side.className = "vside wname";
+            side.textContent = wk;
             td.appendChild(side);
           }
           if (c.notes.length) td.appendChild(noteEl(c.notes));
@@ -1467,12 +1485,31 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("avail-error").textContent = "";
       const rows = data || [];
       $("avail-empty").hidden = rows.length > 0;
+      // 每位教練一組，組內依星期排；同一天多個時段放同一行
+      const groups = new Map();
       rows.forEach((r) => {
-        const tr = document.createElement("tr");
-        tr.appendChild(cell(WEEKDAYS[r.weekday] || r.weekday));
-        tr.appendChild(cell(String(r.start_time).slice(0, 5) + "–" + String(r.end_time).slice(0, 5)));
-        tr.appendChild(cell((r.profiles && r.profiles.name) || "未知教練"));
-        body.appendChild(tr);
+        if (!groups.has(r.coach_id)) groups.set(r.coach_id, { name: (r.profiles && r.profiles.name) || "未知教練", days: new Map() });
+        const days = groups.get(r.coach_id).days;
+        if (!days.has(r.weekday)) days.set(r.weekday, []);
+        days.get(r.weekday).push(String(r.start_time).slice(0, 5) + "–" + String(r.end_time).slice(0, 5));
+      });
+      [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-Hant", { numeric: true })).forEach((g) => {
+        const box = document.createElement("div");
+        box.className = "avcard";
+        const h = document.createElement("b");
+        h.textContent = g.name;
+        box.appendChild(h);
+        g.days.forEach((times, wd) => {
+          const line = document.createElement("div");
+          line.className = "avline";
+          const d = document.createElement("span");
+          d.textContent = WEEKDAYS[wd] || wd;
+          const t = document.createElement("span");
+          times.forEach((x) => { const e = document.createElement("i"); e.textContent = x; t.appendChild(e); });
+          line.append(d, t);
+          box.appendChild(line);
+        });
+        body.appendChild(box);
       });
     }
 
@@ -2199,7 +2236,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
     $("login-btn").addEventListener("click", login);
     $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
-    $("logout-btn").addEventListener("click", () => window.SYS.logout());
+    $("logout-btn").addEventListener("click", () => window.askLogout());
     $("walkin-add").addEventListener("click", addWalkin);
     $("ann-add").addEventListener("click", addAnn);
     $("avail-refresh").addEventListener("click", loadAvail);
@@ -2556,7 +2593,26 @@ function hints(m,d){
 const calSel=d=>{view.sd=d;view.rg=0;view.pe=null;view.mv=false;view.msg='';render()};
 const calNav=n=>{const [y,mo]=(view.cm||today().slice(0,7)).split('-').map(Number),x=new Date(y,mo-1+n,1);view.cm=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');render()};
 const timeRow=(m,d)=>{const t=(m.times||{})[d]||{},u=t.s&&t.e&&t.e!='23:59'?clMin(t.e)-clMin(t.s):60;
-  return clVenueRow(m,d)+`<div class="row" style="align-items:center;margin:0 0 6px"><div class="mut" style="flex:0 0 auto">上課時間</div><input type="time" id="cts" value="${esc(t.s||'')}" data-u="${u}" onchange="startChg()"><div class="mut" style="flex:0 0 auto">～</div><input type="time" id="cte" value="${esc(t.e||'')}" onchange="endChg()"></div><div id="terr" class="warn"></div><div id="cwarn">${clVenueWarn(m,d)}</div>`};
+  return clVenueRow(m,d)+`<div class="row" style="align-items:center;margin:0 0 6px"><div class="mut" style="flex:0 0 auto">上課時間</div><input type="time" id="cts" value="${esc(t.s||'')}" data-u="${u}" onchange="startChg()"><div class="mut" style="flex:0 0 auto">～</div><input type="time" id="cte" value="${esc(t.e||'')}" onchange="endChg()"></div><div id="terr" class="warn"></div><div id="cwarn">${clVenueWarn(m,d)}</div><div id="cbk">${bookBox(m,d)}</div>`};
+/* 預約時段：只要時間和樓層，不用先排動作。狀態以「有沒有真的送出」為準 */
+let bkBusy=false;
+function bookBox(m,d){const t=(m.times||{})[d]||{},mut=x=>`<div class="mut" style="margin:4px 0 8px">${x}</div>`,wn=x=>`<div class="warn" style="font-size:14px;margin:4px 0 8px">${esc(x)}</div>`,
+   btn=`<button class="pri" style="margin:4px 0" onclick="bookSlot()"${bkBusy?' disabled':''}>${bkBusy?'預約中…':'預約這個時段'}</button>`,cx=`<button class="warn" style="flex:0 0 auto;min-height:38px;padding:6px 12px;font-size:14px" onclick="unbook()">取消預約</button>`;
+  if(d<today())return '';
+  if(!t.s)return btn+mut('還沒決定動作也可以先預約，動作之後再排。');
+  const a=clTA(t),lab=`${esc(t.s)}${t.e?'–'+esc(t.e):''}　${CL_A[a].n}`,line=x=>`<div class="split" style="align-items:center;margin:4px 0 8px"><span>${x}</span>${cx}</div>`;
+  if(d>=addDays(today(),61))return line('<b>'+lab+'</b>')+mut('60 天內的時段才會送出給大家看，這堂先存在這台裝置。');
+  if(!CL.db||!CL.user)return line('<b>'+lab+'</b>')+mut('目前沒有連線，連上後才會送出給大家看。');
+  if(CL.lastHash===JSON.stringify(clRows().rows)){
+    if(CL.sk.some(x=>x.session_date==d&&String(x.start_time).slice(0,5)==t.s&&x.area==a))return wn('⛔ 這個時段和團課衝突，沒有預約成功。請改時間或樓層。')+line(lab);
+    return line('<span class="up">✓ 已預約</span> <b>'+lab+'</b>')+mut('大家都看得到這個時段有人了'+(((m.plan||{})[d]||[]).length?'。':'，動作可以之後再排。'))}
+  return btn+(CL.err?wn(CL.err):mut('還沒送出：'+lab))}
+async function bookSlot(){const m=cur(),d=sd(),t=(m.times||{})[d]||{},er=$('#terr');
+  if(!V('cts')){er.textContent='請先選上課時間';return}
+  if(t.s!=V('cts')||(t.e||'')!=V('cte')||clTA(t)!=V('ctv')){saveTime();const n=(cur().times||{})[d]||{};if(n.s!=V('cts')||(n.e||'')!=V('cte'))return}
+  if(!CL.db||!CL.user){clPaint();return}
+  bkBusy=true;clPaint();try{await clSync(true)}catch(e){CL.err='同步失敗，請稍後再試。'}bkBusy=false;clPaint()}
+function unbook(){const id=view.id,d=sd();ask('取消 '+d.slice(5)+' 這個時段的預約？時間和場地備註會清掉，已排的動作會留著。',()=>{edit(id,m=>{if(m.times)delete m.times[d]});CL.pend=null;if(CL.user)clSync(true).then(clPaint,()=>{})},'確定取消預約')}
 /* data-u＝這堂課的長度（分鐘），沒改過就是 60；改開始時間時結束時間照這個長度跟著動 */
 function startChg(){const a=$('#cts'),b=$('#cte');b.value=a.value?addMinStr('00:00',Math.min(1439,clMin(a.value)+(+a.dataset.u||60))):'';saveTime()}
 function endChg(){const a=$('#cts'),b=$('#cte'),u=a.value&&b.value?clMin(b.value)-clMin(a.value):0;if(u>0)a.dataset.u=u;saveTime()}
@@ -2574,7 +2630,7 @@ function saveNote(){const d=sd(),n=V('ctn').trim();CL.carry='';
   editQuiet(m=>{m.times=m.times||{};const o=m.times[d]||{};if(n)o.n=n;else delete o.n;if(o.s||o.n)m.times[d]=o;else delete m.times[d]});clPaint()}
 /* 只更新場地使用條、提醒和備註狀態，不動輸入框 */
 function clPaint(){const m=cur(),b=$('#cbar');if(!m||!b)return;const d=sd(),t=(m.times||{})[d]||{};
-  b.innerHTML=clBar(m,d,clCurV(m,d),t);$('#cwarn').innerHTML=clVenueWarn(m,d);$('#cnst').innerHTML=clNoteState(m,d)}
+  b.innerHTML=clBar(m,d,clCurV(m,d),t);$('#cwarn').innerHTML=clVenueWarn(m,d);$('#cnst').innerHTML=clNoteState(m,d);$('#cbk').innerHTML=bookBox(m,d);const k=document.getElementById('cm'+d);if(k)k.innerHTML=calMark(m,d,true)}
 function addPlan(){const d=sd(),ex=V('px').trim();if(!ex)return;edit(view.id,m=>{m.plan=m.plan||{};(m.plan[d]=m.plan[d]||[]).push({ex,kg:num(V('pkg')),sets:V('pse')||'3',reps:V('pre')||'8',note:V('pno').trim()})})}
 function delPlan(i){ask('確定刪除這個動作？',()=>{const d=sd();edit(view.id,m=>{m.plan[d].splice(i,1);if(!m.plan[d].length)delete m.plan[d]})})}
 const mvOpen=()=>{view.mv=!view.mv;view.msg='';render()};
@@ -2656,13 +2712,14 @@ function planList(plan){
 function genPlan(){const m=cur(),d=sd();if((m.plan||{})[d]&&!view.rg){view.rg=1;render();return}
   const g=genDay(m,d);view.rg=0;view.msg=`依前後約每週 ${g.f} 堂的頻率編排：${g.D?'避開前後 '+g.D+' 天內用過的動作':'頻率不高，主要動作可重複'}。可再手動調整。`;
   edit(view.id,x=>{x.plan=x.plan||{};x.plan[d]=g.out})}
+const calMark=(m,ds,on)=>{const f=(x,c)=>`<span style="color:${on?'#fff':c}">${x}</span>`,t=(m.times||{})[ds];return (m.logs.some(l=>l.d==ds)?f('●','var(--ac)'):'')+(((m.plan||{})[ds]||[]).length?f('◆','var(--ac2)'):t&&t.s?f('◇','var(--ac2)'):'')};
 function calHTML(m){
   const cm=view.cm||today().slice(0,7),d=sd(),[Y,M]=cm.split('-').map(Number),fi=new Date(Y,M-1,1).getDay(),n=new Date(Y,M,0).getDate(),pl=m.plan||{},ld=new Set(m.logs.map(l=>l.d));
   let cells='';for(let i=0;i<fi;i++)cells+='<div></div>';
   for(let k=1;k<=n;k++){const ds=cm+'-'+String(k).padStart(2,'0'),on=ds==d;
-    cells+=`<button onclick="calSel('${ds}')" style="padding:4px 0;min-height:52px;line-height:1.3;${on?'background:var(--pb1);color:#fff;border-color:var(--pb1)':ds==today()?'border-color:var(--ac)':''}">${k}<div style="font-size:11px;height:14px">${ld.has(ds)?`<span style="color:${on?'#fff':'var(--ac)'}">●</span>`:''}${(pl[ds]||[]).length?`<span style="color:${on?'#fff':'var(--ac2)'}">◆</span>`:''}</div></button>`}
+    cells+=`<button onclick="calSel('${ds}')" style="padding:4px 0;min-height:52px;line-height:1.3;${on?'background:var(--pb1);color:#fff;border-color:var(--pb1)':ds==today()?'border-color:var(--ac)':''}">${k}<div id="cm${ds}" style="font-size:11px;height:14px">${calMark(m,ds,on)}</div></button>`}
   const logs=m.logs.filter(l=>l.d==d),plan=pl[d]||[],hs=hints(m,d),W=['日','一','二','三','四','五','六'];
-  return `<div class="card"><div class="split"><button onclick="calNav(-1)">‹</button><b>${Y}年${M}月</b><button onclick="calNav(1)">›</button></div><div class="mut" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center">${W.map(x=>`<div>${x}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px">${cells}</div><div class="mut" style="margin-top:8px">● 已記錄　<span style="color:var(--ac2)">◆</span> 已預排　<span class="x" onclick="view.cm=null;calSel('${today()}')">回到今天</span>　<span class="x" onclick="clearMonth()" style="font-size:13px">清除本月預排</span></div></div>`+
+  return `<div class="card"><div class="split"><button onclick="calNav(-1)">‹</button><b>${Y}年${M}月</b><button onclick="calNav(1)">›</button></div><div class="mut" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center">${W.map(x=>`<div>${x}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px">${cells}</div><div class="mut" style="margin-top:8px">● 已記錄　<span style="color:var(--ac2)">◆</span> 已預排　<span style="color:var(--ac2)">◇</span> 只預約時段　<span class="x" onclick="view.cm=null;calSel('${today()}')">回到今天</span>　<span class="x" onclick="clearMonth()" style="font-size:13px">清除本月預排</span></div></div>`+
    `<div class="card"><h2>${esc(d)}（週${W[new Date(d+'T00:00').getDay()]}）</h2>`+timeRow(m,d)+
    (logs.length?`<div class="mut">已記錄</div>`+logs.map(l=>`<div>${esc(l.ex)} ${l.kg!=null?esc(l.kg)+'kg×'+esc(l.sets)+'×'+esc(l.reps):''}${l.sore?` <span class="warn">${esc(l.sore)} ${esc(l.pain)}/10</span>`:''}</div>`).join(''):'')+
    `<div class="mut" style="margin-top:6px">預排課表</div>`+planList(plan)+
@@ -2777,13 +2834,13 @@ async function clLoadCalT(mo){if(!CL.db||!CL.user)return;const f=mo+'-01',n=addD
   if(!a.error){CL.calT[mo]=a.data||[];if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb'))render()}}
 function homeHTML(){
   const td=today(),W=['日','一','二','三','四','五','六'],wd=new Date(td+'T00:00').getDay(),ws=addDays(td,-wd),we=addDays(td,6-wd),ym=td.slice(0,7);
-  let wk=0,mo=0;members.forEach(m=>{const a=new Set(),b=new Set(m.logs.filter(l=>l.d.startsWith(ym)).map(l=>l.d));m.logs.forEach(l=>{if(l.d>=ws&&l.d<=we)a.add(l.d)});Object.keys(m.plan||{}).forEach(d=>{if(d>=ws&&d<=we)a.add(d)});wk+=a.size;mo+=b.size});
+  let wk=0,mo=0;members.forEach(m=>{const a=new Set(),b=new Set(m.logs.filter(l=>l.d.startsWith(ym)).map(l=>l.d));m.logs.forEach(l=>{if(l.d>=ws&&l.d<=we)a.add(l.d)});Object.keys(m.plan||{}).forEach(d=>{if(d>=ws&&d<=we)a.add(d)});Object.entries(m.times||{}).forEach(([d,t])=>{if(t&&t.s&&d>=ws&&d<=we)a.add(d)});wk+=a.size;mo+=b.size});
   const nw=new Date(),nowM=nw.getHours()*60+nw.getMinutes(),tm=h=>{const [a,b]=String(h).split(':').map(Number);return a*60+b},
     over=t=>t&&nowM>=(t.e?tm(t.e):tm(t.s)+60)+30;
   let doneN=0;const tdy=members.map(m=>{const t=(m.times||{})[td];return [m,(m.plan||{})[td]||[],m.logs.filter(l=>l.d==td),t&&t.s?t:null]})
     .filter(x=>x[1].length||x[2].length||x[3]).filter(x=>{if(over(x[3])){doneN++;return false}return true})
     .sort((a,b)=>a[3]&&b[3]?tm(a[3].s)-tm(b[3].s):a[3]?-1:b[3]?1:0);
-  const up=[];members.forEach(m=>Object.keys(m.plan||{}).forEach(d=>{if(d>td&&d<=addDays(td,7))up.push([d,m])}));up.sort((a,b)=>a[0]<b[0]?-1:1);
+  const up=[];members.forEach(m=>{const T=m.times||{};new Set([...Object.keys(m.plan||{}),...Object.keys(T).filter(d=>T[d]&&T[d].s)]).forEach(d=>{if(d>td&&d<=addDays(td,7))up.push([d,m,T[d]&&T[d].s||''])})});up.sort((a,b)=>a[0]+(a[2]||'99')<b[0]+(b[2]||'99')?-1:1);
   const nt=[],an=[],ot=[],ar=([m,t,f,h])=>`<div style="margin:10px 0"><div style="cursor:pointer" onclick="${f}"><b>${esc(m.name)}</b> <span class="mut">${esc(t)}</span></div>${h?`<div class="mut" style="margin-top:2px;cursor:pointer;text-decoration:underline" onclick="go('m','${m.id}')">${pxi('mag',1.5,'margin-right:4px')}可查閱評估頁｜${esc(h)}</div>`:''}</div>`;
   members.forEach(m=>{
     m.logs.filter(l=>dd(td,l.d)>=0&&dd(td,l.d)<=14&&(l.sore||(l.note&&NOTEKW.test(l.note)))).sort((a,b)=>a.d<b.d?1:-1).slice(0,2).forEach(l=>{
@@ -2803,7 +2860,7 @@ function homeHTML(){
   return topNav('home')+`<h1>總覽</h1><div class="mut">${td}（週${W[wd]}）${notice?'｜'+esc(notice):''}</div><div class="row">${st(members.length,'會員')}${st(wk,'本週課程')}${st(mo,'本月已上課')}</div>`+
    annCard()+homeCal()+
    `<div class="card"><h2>今日課程</h2>`+(tdy.length?tdy.map(([m,p,l,t])=>row(m,p.length?'預排 '+p.length+' 個：'+p.slice(0,3).map(x=>esc(x.ex)).join('、')+(p.length>3?'…':''):l.length?'已記錄 '+l.length+' 個動作':'尚未預排動作',`openTrain('${m.id}','${td}')`,t&&t.s)).join(''):(doneN?'<div class="mut">今天的課程都已經結束了。</div>':'<div class="mut">今天沒有安排。到會員的「課表」預排課程。</div>'))+`</div>`+
-   `<div class="card"><h2>未來 7 天</h2>`+(up.length?up.map(([d,m])=>row(m,esc(d.slice(5))+'（週'+W[new Date(d+'T00:00').getDay()]+'）'+m.plan[d].length+' 個動作',`openDay('${m.id}','${d}')`)).join(''):'<div class="mut">未來 7 天還沒有預排課程</div>')+`</div>`+
+   `<div class="card"><h2>未來 7 天</h2>`+(up.length?up.map(([d,m,s])=>row(m,esc(d.slice(5))+'（週'+W[new Date(d+'T00:00').getDay()]+'）'+(s?esc(s)+' ':'')+(((m.plan||{})[d]||[]).length?m.plan[d].length+' 個動作':'已預約時段，尚未排動作'),`openDay('${m.id}','${d}')`)).join(''):'<div class="mut">未來 7 天還沒有預排課程</div>')+`</div>`+
    `<div class="card"><h2>需要關注</h2>`+(at.length?at.slice(0,10).map(ar).join('')+(at.length>10?`<div class="mut">還有 ${at.length-10} 項未顯示</div>`:''):'<div class="mut">目前沒有需要特別關注的項目 '+pxi('thumb',2,'color:var(--mut)')+'</div>')+`</div>`+
    backupHTML();
 }
@@ -2981,12 +3038,12 @@ setInterval(()=>{if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb')
 document.addEventListener('visibilitychange',()=>{if(WB.on&&!document.hidden&&view.p=='home')render()});
 /* ===== 雲端串接（新增）：只送上課時間、場地備註與體驗課，不送其他會員資料 ===== */
 const CL_URL="https://gpcpmrkyuiwvoipwimbl.supabase.co",CL_KEY="sb_publishable_pKqPwUks0SZqfkLA7m1CqQ_rr58Y5hH",CLK='coach-cloud';
-const CL_SRC={online:'網路',walk_in:'自己走來店',referral:'轉介紹'};
+const CL_SRC={online:'網路',walk_in:'來店',referral:'轉介'};
 const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未成交',no_show:'未到'},CL_ST={banqiao:'板橋',nangang:'南港'},CL_G={yi:'一店',er:'二店',nangang:'南港'};
 const CL_A={yi1:{n:'一店 1 樓',g:'yi',cap:2},yi2:{n:'一店 2 樓',g:'yi',cap:1},er2:{n:'二店 2 樓',g:'er',cap:2},er3:{n:'二店 3 樓',g:'er',cap:2},er4:{n:'二店 4 樓（核心床）',g:'er',cap:1,lock:1},ng_pt:{n:'南港 私人教學課程空間',g:'nangang',cap:3},ng_yoga:{n:'南港 瑜伽教室',g:'nangang',cap:2,lock:1},ng_core:{n:'南港 核心床團課教室',g:'nangang',cap:2,lock:1}};
 const clArea=x=>CL_A[x]?x:({yi:'yi1',er:'er2',nangang:'ng_pt'})[x]||'yi1';
 const clAreaOpts=cur=>Object.keys(CL_G).map(g=>`<optgroup label="${CL_G[g]}">`+Object.keys(CL_A).filter(k=>CL_A[k].g==g).map(k=>`<option value="${k}"${k==cur?' selected':''}>${CL_A[k].n}</option>`).join('')+'</optgroup>').join('');
-const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',ann:[],calT:{},timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
+const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',sk:[],ann:[],calT:{},timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
 try{Object.assign(CL.cfg,JSON.parse(localStorage.getItem(CLK)||'{}'))}catch(e){}
 CL.cfg.area=clArea(CL.cfg.area||CL.cfg.venue);delete CL.cfg.venue;
 CL.f.s=CL.cfg.area;
@@ -3045,7 +3102,7 @@ async function clSync(manual){
   if(manual){CL.msg='同步中…';CL.err='';clRender()}
   const {data,error}=await CL.db.rpc('sync_workbench_sessions',{p_from:from,p_to:to,p_rows:rows});
   if(error){CL.err=clErr('同步失敗',error)}
-  else{const sk=(data&&data.skipped)||[];CL.lastHash=h;CL.last=new Date().toLocaleTimeString('zh-TW',{hour12:false});CL.msg='已同步 '+(rows.length-sk.length)+' 堂（'+from+' ～ '+addDays(to,-1)+'），'+CL.last;
+  else{const sk=(data&&data.skipped)||[];CL.sk=sk;CL.lastHash=h;CL.last=new Date().toLocaleTimeString('zh-TW',{hour12:false});CL.msg='已同步 '+(rows.length-sk.length)+' 堂（'+from+' ～ '+addDays(to,-1)+'），'+CL.last;
     CL.err=sk.length?'⛔ 有 '+sk.length+' 堂與團課衝突，沒有送出：'+sk.slice(0,6).map(x=>String(x.session_date).slice(5)+' '+x.start_time+' '+(CL_A[x.area]?CL_A[x.area].n:'')).join('、')+'。請改時段或樓層。':''}
   clRender();clLoadVenues()}
 function clSchedule(){if(!CL.cfg.auto||!CL.user||CL.role!=='coach')return;clearTimeout(CL.timer);CL.timer=setTimeout(()=>clSync(false),2500)}
@@ -3072,7 +3129,8 @@ async function clAddAvail(){
   await clLoadAvail();CL.avmsg='已新增，主管看得到這個時段。';render()}
 function clDelAvail(id){ask('確定刪除這個時段？',async()=>{const {error}=await CL.db.from('trial_availability').delete().eq('id',id);await clLoadAvail();if(error)CL.avmsg=clErr('刪除失敗',error);render()},'刪除')}
 function clAvStart(v){const F=CL.af;F.s=v;if(v){F.e=addMinStr('00:00',Math.min(1439,clMin(v)+60));const e=$('#cave');if(e)e.value=F.e}}
-const clLogout=()=>window.SYS.logout();
+/* 登出前先確認，避免誤按 */
+function askLogout(){ask('確定要登出嗎？登出後需要重新輸入信箱和密碼。',()=>window.SYS.logout(),'確定登出')}
 const clMonthRange=()=>{const [y,m]=CL.month.split('-').map(Number),f=CL.month+'-01',n=m==12?(y+1)+'-01-01':y+'-'+String(m+1).padStart(2,'0')+'-01';return {f,n}};
 async function clLoadTrials(){
   const {f,n}=clMonthRange();
@@ -3180,7 +3238,7 @@ WB.start=async function(me,offline){
   WB.me=me;const app=document.getElementById('app');app.hidden=false;
   if(!WB.on){
     const r=await wbOwner(me.id);
-    if(r=='other'){app.innerHTML='<div class="card"><h2>這台裝置的工作台資料屬於另一位教練</h2><div class="mut" style="margin:8px 0">為了保護會員資料，不同教練不能共用同一台裝置上的工作台資料。請用自己的手機或電腦，或登出後換回原本的帳號。</div><button class="pri" onclick="SYS.logout()">登出</button></div>';return}
+    if(r=='other'){app.innerHTML='<div class="card"><h2>這台裝置的工作台資料屬於另一位教練</h2><div class="mut" style="margin:8px 0">為了保護會員資料，不同教練不能共用同一台裝置上的工作台資料。請用自己的手機或電腦，或登出後換回原本的帳號。</div><button class="pri" onclick="askLogout()">登出</button></div>';return}
     WB.on=true;init()}
   else{render()}
   if(!offline)clStart(me)};
