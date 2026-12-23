@@ -106,6 +106,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .status-head h2{margin:0}
 #sys .status-tools{display:flex;gap:8px;align-items:center}
 #sys .status-tools select,#sys .status-tools input{width:auto}
+#sys .status-tools select,#sys .status-tools input,#sys .status-tools button{height:46px;min-height:46px;margin:0;padding:0 14px;font-size:15px;font-weight:600;line-height:1.4;border-radius:12px}
+#sys .status-tools select{-webkit-appearance:none;appearance:none;padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%237f8da3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+#sys .status-tools input[type=date]{display:flex;align-items:center}
+#sys #status-tools{display:grid;grid-template-columns:1fr 1fr}
+#sys #status-tools>*{width:100%;min-width:118px;white-space:nowrap}
 #sys .btn-row{display:flex;gap:8px;flex-wrap:wrap}
 #sys .filters{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 6px}
 #sys .filters .field{margin:0;min-width:140px}
@@ -151,6 +156,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .avline>span:first-child{flex:0 0 auto;font-weight:600;color:var(--mut)}
 #sys .avline>span:last-child{display:flex;flex-wrap:wrap;gap:2px 14px}
 #sys .avline i{font-style:normal;white-space:nowrap;font-variant-numeric:tabular-nums}
+#sys tr.grp td{background:var(--in);padding:10px 8px;border-top:2px solid var(--bd)}
+#sys tr.grp td>div{position:sticky;left:8px;display:inline-flex;align-items:baseline;gap:10px}
+#sys tr.grp b{font-size:16px}
 #sys .pie{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 #sys .pie svg{width:150px;height:150px;flex:0 0 auto}
 #sys .pie path,#sys .pie circle{stroke:var(--card);stroke-width:2}
@@ -225,7 +233,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
   <div class="panel">
     <div class="status-head">
       <h2 style="margin:0">即時狀態</h2>
-      <div class="status-tools">
+      <div class="status-tools" id="status-tools">
         <select id="status-store" aria-label="依店別篩選">
           <option value="">全部店別</option>
         </select>
@@ -1683,17 +1691,40 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const tbody = $("tbody");
       $("thead").replaceChildren(headRow(
         isManager
-          ? ["日期", "時間", "教練", "店別", "代號", "時長", "來源", "結果"]
+          ? ["日期", "時間", "店別", "代號", "時長", "來源", "結果"]
           : ["日期", "時間", "店別", "代號", "時長", "結果"]
       ));
       tbody.replaceChildren();
       $("empty").hidden = rows.length > 0;
 
+      // 主管：每位教練一組，組內維持新的在上面
+      let lastCoach = null;
+      const nameOf = (r) => names[r.coach_id] || "未知教練";
+      if (isManager) rows = rows.slice().sort((a, b) =>
+        nameOf(a).localeCompare(nameOf(b), "zh-Hant", { numeric: true }) || String(a.coach_id).localeCompare(String(b.coach_id)));
+
       rows.forEach((r) => {
+        if (isManager && r.coach_id !== lastCoach) {
+          lastCoach = r.coach_id;
+          const mine = rows.filter((x) => x.coach_id === r.coach_id);
+          const gtr = document.createElement("tr");
+          gtr.className = "grp";
+          const gtd = document.createElement("td");
+          gtd.colSpan = 7;
+          const box = document.createElement("div");
+          const b = document.createElement("b");
+          b.textContent = nameOf(r);
+          const info = document.createElement("span");
+          info.className = "muted";
+          info.textContent = mine.length + " 堂，成交 " + mine.filter((x) => x.result === "won").length;
+          box.append(b, info);
+          gtd.appendChild(box);
+          gtr.appendChild(gtd);
+          tbody.appendChild(gtr);
+        }
         const tr = document.createElement("tr");
-        tr.appendChild(cell(r.session_date));
+        tr.appendChild(cell(isManager ? r.session_date.slice(5) : r.session_date));
         tr.appendChild(cell(r.start_time.slice(0, 5)));
-        if (isManager) tr.appendChild(cell(names[r.coach_id] || "未知教練"));
         tr.appendChild(cell(venueLabel(r)));
         tr.appendChild(cell(r.client_code));
         tr.appendChild(cell(r.duration_min + " 分"));
