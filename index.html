@@ -2598,6 +2598,55 @@ function rel(m,txt){const t=m.tests[m.tests.length-1],hs=[];
       MOVES.forEach(([n,k,two])=>{if(mk.includes(k))(two?[k+'L',k+'R']:[k]).forEach(x=>{const v=t.s[x];if(v!=null&&v<=1)f.push(n+(two?(x.endsWith('L')?'左':'右'):'')+v+'分')})})}
     hs.push(nm+'：'+(f.length?f.join('、'):t?'最新評估沒有明顯異常':'尚無評估'))});
   return hs.join('；')}
+/* ===== 總覽的行事曆：全部會員的課＋體驗課，只能看不能改 ===== */
+function calItems(){const o={},add=(d,x)=>(o[d]=o[d]||[]).push(x);
+  members.forEach(m=>{const T=m.times||{},P=m.plan||{},lg={};m.logs.forEach(l=>{(lg[l.d]=lg[l.d]||[]).push(l.ex)});
+    new Set([...Object.keys(T).filter(d=>T[d]&&T[d].s),...Object.keys(P).filter(d=>P[d].length),...Object.keys(lg)]).forEach(d=>{const t=T[d]&&T[d].s?T[d]:null,p=(P[d]||[]).map(x=>x.ex);
+      add(d,{s:t?t.s:'',e:t?t.e||addMinStr('00:00',Math.min(1439,clMin(t.s)+60)):'',n:m.name,a:t?CL_A[clTA(t)].n:'',x:p.length?p:[...new Set(lg[d]||[])],k:t&&t.n||''})})});
+  Object.values(CL.calT).flat().forEach(t=>{const s=String(t.start_time).slice(0,5);add(t.session_date,{s,e:addMinStr('00:00',Math.min(1439,clMin(s)+t.duration_min)),n:'體驗課 '+t.client_code,a:CL_A[t.area]?CL_A[t.area].n:'',x:[],k:'',tr:1})});
+  Object.values(o).forEach(l=>l.sort((a,b)=>(a.s||'99')<(b.s||'99')?-1:(a.s||'99')>(b.s||'99')?1:0));return o}
+const hcSel=d=>{view.hd=d;render()};
+const hcNav=n=>{const [y,mo]=(view.hm||today().slice(0,7)).split('-').map(Number),x=new Date(y,mo-1+n,1);view.hm=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');view.hd=view.hm==today().slice(0,7)?today():view.hm+'-01';render();clLoadCalT(view.hm)};
+function homeCal(){
+  const cm=view.hm||today().slice(0,7),d=view.hd||today(),[Y,M]=cm.split('-').map(Number),fi=new Date(Y,M-1,1).getDay(),n=new Date(Y,M,0).getDate(),I=calItems(),W=['日','一','二','三','四','五','六'],L=I[d]||[];
+  let c='';for(let i=0;i<fi;i++)c+='<div></div>';let tot=0;
+  for(let k=1;k<=n;k++){const ds=cm+'-'+String(k).padStart(2,'0'),on=ds==d,q=(I[ds]||[]).length;tot+=q;
+    c+=`<button onclick="hcSel('${ds}')" aria-label="${M}月${k}日，${q} 堂" style="padding:4px 0;min-height:50px;line-height:1.3;${on?'background:var(--pb1);color:#fff;border-color:var(--pb1)':ds==today()?'border-color:var(--ac)':''}">${k}<div style="font-size:11px;height:14px;color:${on?'#fff':'var(--ac2)'}">${q?q+' 堂':''}</div></button>`}
+  return `<div class="card"><h2>行事曆</h2><div class="split" style="align-items:center"><button onclick="hcNav(-1)" aria-label="上個月">‹</button><span><b>${Y}年${M}月</b> <span class="mut">共 ${tot} 堂</span></span><button onclick="hcNav(1)" aria-label="下個月">›</button></div>`+
+   `<div class="mut" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center">${W.map(x=>`<div>${x}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px">${c}</div>`+
+   `<div style="margin-top:12px"><b>${d==today()?'今天　':''}${esc(d.slice(5))}（週${W[new Date(d+'T00:00').getDay()]}）</b></div>`+
+   (L.length?L.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><span class="tm">${x.s?esc(x.s)+'–'+esc(x.e):'未填時間'}</span><b>${esc(x.n)}</b>${x.a?` <span class="mut">${esc(x.a)}</span>`:''}${x.x.length?`<div class="mut">${x.x.map(esc).join('、')}</div>`:''}${x.k?`<div class="mut">備註：${esc(x.k)}</div>`:''}</div>`).join(''):'<div class="mut" style="margin-top:4px">這天沒有排課</div>')+
+   `<div class="mut" style="margin-top:8px">這裡只能看。要改時間或內容，請到會員的「課表」。</div>`+calSub()+`</div>`}
+/* 手機行事曆訂閱 */
+const calUrl=()=>CL_URL+'/functions/v1/calendar?t='+CL.cfg.cal;
+function calSub(){const box=x=>`<details style="margin-top:10px;border-top:1px solid var(--bd);padding-top:10px"${view.co?' open':''} ontoggle="view.co=this.open"><summary style="cursor:pointer;font-weight:600;min-height:32px">加到手機行事曆${CL.cfg.cal?' <span class="up">已開啟</span>':''}</summary>${x}${CL.calMsg?`<div class="warn" style="margin-top:8px">${esc(CL.calMsg)}</div>`:''}</details>`;
+  if(!CL.db||!CL.user)return box('<div class="mut">需要連線才能設定。</div>');
+  if(!CL.cfg.cal)return box(`<div class="mut" style="margin:6px 0">開啟後會把上課日期、時間、場地存到雲端，並產生你專屬的訂閱網址。手機行事曆只能看，不能改。</div><button class="pri" onclick="calOpen()">開啟手機行事曆</button>`);
+  return box((CL.calOk?`<a class="pri" href="${esc(calUrl().replace('https:','webcal:'))}" style="display:block;text-align:center;text-decoration:none;border-radius:12px;padding:10px 12px;box-sizing:border-box;margin-top:8px">加入 iPhone／iPad 行事曆</a><div class="row"><button onclick="calCopy()">複製訂閱網址</button><button onclick="calClose()" class="warn">關閉訂閱</button></div>`
+   :`<div class="row"><button class="pri" onclick="calCheck()">檢查連線</button><button onclick="calClose()" class="warn">關閉訂閱</button></div>`)+
+   `<label class="row" style="align-items:center"><input type="checkbox" style="flex:0 0 22px;width:22px;min-height:22px" ${CL.cfg.calN?'checked':''} onchange="calName(this.checked)"><span>標題加上會員名字的第一個字（會存到雲端）</span></label>`+
+   `<div class="mut">目前顯示：${CL.cfg.calN?'上課（王）':'上課'}。有網址的人都看得到你的課表，請不要外傳；外流時關閉再重開，就會換新網址。${CL.calLast?'<br>上次送出 '+esc(CL.calLast)+'。':''}</div>`)}
+const calErr=(p,e)=>['PGRST202','PGRST205'].includes(e.code)?p+'：請先在 Supabase 執行 calendar.sql。':clErr(p,e);
+async function calOpen(){const {data,error}=await CL.db.rpc('calendar_open');if(error){CL.calMsg=calErr('開啟失敗',error);render();return}
+  CL.cfg.cal=data;clSave();CL.lastCal=null;await clSyncCal(true);if(!CL.calMsg)await calCheck()}
+async function calCheck(){let ok=false;try{const q=await fetch(calUrl());ok=q.ok&&(await q.text()).startsWith('BEGIN:VCALENDAR')}catch(e){}
+  CL.calOk=ok;CL.calMsg=ok?'':'還連不到行事曆。請確認 Supabase 的 Edge Function「calendar」已部署，而且 Verify JWT 已關閉。';render()}
+async function calCopy(){CL.calMsg=(await copyText(calUrl()))?'已複製訂閱網址。':'複製失敗，請再試一次。';render()}
+function calClose(){ask('關閉後網址會失效，雲端上的行事曆資料也會刪除。確定關閉？',async()=>{const {error}=await CL.db.rpc('calendar_close');if(error)CL.calMsg=calErr('關閉失敗',error);else{delete CL.cfg.cal;clSave();CL.calOk=false;CL.lastCal=null;CL.calLast='';CL.calMsg='已關閉。手機上的「教練課表」請自行移除。'}render()},'確定關閉')}
+function calName(on){CL.cfg.calN=on;clSave();clSyncCal(true).then(render)}
+/* 送到雲端給手機行事曆用的資料：日期、時間、時長、場地、標題。沒開啟訂閱就不送 */
+function calRows(){const a=addDays(today(),-31),b=addDays(today(),93),o=[];
+  members.forEach(m=>Object.entries(m.times||{}).forEach(([d,t])=>{if(!t||!t.s||d<a||d>=b)return;const u=t.e?clMin(t.e)-clMin(t.s):60;if(u>0)o.push({session_date:d,start_time:t.s,duration_min:u,area:clTA(t),title:'上課'+(CL.cfg.calN&&m.name?'（'+[...m.name.trim()][0]+'）':'')})}));
+  return o.sort((x,y)=>(x.session_date+x.start_time+x.title)<(y.session_date+y.start_time+y.title)?-1:1)}
+async function clSyncCal(manual){if(!CL.cfg.cal)return;const rows=calRows(),h=JSON.stringify(rows);if(!manual&&h===CL.lastCal)return;
+  const {data,error}=await CL.db.rpc('sync_calendar',{p_rows:rows});
+  if(error)CL.calMsg=calErr('行事曆送出失敗',error);
+  else if(data<0){delete CL.cfg.cal;clSave();CL.calOk=false;CL.calMsg='訂閱已在其他裝置關閉。'}
+  else{CL.lastCal=h;CL.calMsg='';CL.calLast=new Date().toLocaleTimeString('zh-TW',{hour12:false})}}
+/* 行事曆上某個月的體驗課 */
+async function clLoadCalT(mo){if(!CL.db||!CL.user)return;const f=mo+'-01',n=addDays(addDays(f,31).slice(0,7)+'-01',0);
+  const a=await CL.db.from('trial_sessions').select('*').gte('session_date',f).lt('session_date',n);
+  if(!a.error){CL.calT[mo]=a.data||[];if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb'))render()}}
 function homeHTML(){
   const td=today(),W=['日','一','二','三','四','五','六'],wd=new Date(td+'T00:00').getDay(),ws=addDays(td,-wd),we=addDays(td,6-wd),ym=td.slice(0,7);
   let wk=0,mo=0;members.forEach(m=>{const a=new Set(),b=new Set(m.logs.filter(l=>l.d.startsWith(ym)).map(l=>l.d));m.logs.forEach(l=>{if(l.d>=ws&&l.d<=we)a.add(l.d)});Object.keys(m.plan||{}).forEach(d=>{if(d>=ws&&d<=we)a.add(d)});wk+=a.size;mo+=b.size});
@@ -2625,6 +2674,7 @@ function homeHTML(){
   const st=(n,t)=>`<div class="card" style="margin:8px 0;text-align:center"><div class="big"><b>${n}</b></div><div class="mut">${t}</div></div>`,row=(m,c,f,t)=>`<div style="margin:8px 0;cursor:pointer" onclick="${f}"><b>${t?`<span class="tm">${esc(t)}</span>`:''}${esc(m.name)}</b> <span class="mut">${c}</span></div>`;
   return topNav('home')+`<h1>總覽</h1><div class="mut">${td}（週${W[wd]}）${notice?'｜'+esc(notice):''}</div><div class="row">${st(members.length,'會員')}${st(wk,'本週課程')}${st(mo,'本月已上課')}</div>`+
    `<div class="card"><h2>今日課程</h2>`+(tdy.length?tdy.map(([m,p,l,t])=>row(m,p.length?'預排 '+p.length+' 個：'+p.slice(0,3).map(x=>esc(x.ex)).join('、')+(p.length>3?'…':''):l.length?'已記錄 '+l.length+' 個動作':'尚未預排動作',`openTrain('${m.id}','${td}')`,t&&t.s)).join(''):(doneN?'<div class="mut">今天的課程都已經結束了。</div>':'<div class="mut">今天沒有安排。到會員的「課表」預排課程。</div>'))+`</div>`+
+   homeCal()+
    `<div class="card"><h2>未來 7 天</h2>`+(up.length?up.map(([d,m])=>row(m,esc(d.slice(5))+'（週'+W[new Date(d+'T00:00').getDay()]+'）'+m.plan[d].length+' 個動作',`openDay('${m.id}','${d}')`)).join(''):'<div class="mut">未來 7 天還沒有預排課程</div>')+`</div>`+
    `<div class="card"><h2>需要關注</h2>`+(at.length?at.slice(0,10).map(ar).join('')+(at.length>10?`<div class="mut">還有 ${at.length-10} 項未顯示</div>`:''):'<div class="mut">目前沒有需要特別關注的項目 '+pxi('thumb',2,'color:var(--mut)')+'</div>')+`</div>`+
    backupHTML();
@@ -2808,7 +2858,7 @@ const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未
 const CL_A={yi1:{n:'一店 1 樓',g:'yi',cap:2},yi2:{n:'一店 2 樓',g:'yi',cap:1},er2:{n:'二店 2 樓',g:'er',cap:2},er3:{n:'二店 3 樓',g:'er',cap:2},er4:{n:'二店 4 樓（核心床）',g:'er',cap:1,lock:1},ng_pt:{n:'南港 私人教學課程空間',g:'nangang',cap:3},ng_yoga:{n:'南港 瑜伽教室',g:'nangang',cap:2,lock:1},ng_core:{n:'南港 核心床團課教室',g:'nangang',cap:2,lock:1}};
 const clArea=x=>CL_A[x]?x:({yi:'yi1',er:'er2',nangang:'ng_pt'})[x]||'yi1';
 const clAreaOpts=cur=>Object.keys(CL_G).map(g=>`<optgroup label="${CL_G[g]}">`+Object.keys(CL_A).filter(k=>CL_A[k].g==g).map(k=>`<option value="${k}"${k==cur?' selected':''}>${CL_A[k].n}</option>`).join('')+'</optgroup>').join('');
-const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
+const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',calT:{},calMsg:'',calOk:false,calLast:'',lastCal:null,timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
 try{Object.assign(CL.cfg,JSON.parse(localStorage.getItem(CLK)||'{}'))}catch(e){}
 CL.cfg.area=clArea(CL.cfg.area||CL.cfg.venue);delete CL.cfg.venue;
 CL.f.s=CL.cfg.area;
@@ -2862,6 +2912,7 @@ const clLockText=(a,g)=>'⛔ '+CL_A[a].n+' 在 '+String(g.start_time).slice(0,5)
 async function clSync(manual){
   if(!CL.db||!CL.user||CL.role!=='coach')return;
   const ns=await clSyncNotes(manual);if(!CL.user)return;
+  await clSyncCal(manual);if(!CL.user)return;
   const {from,to,rows}=clRows(),h=JSON.stringify(rows);
   if(!manual&&h===CL.lastHash){if(ns)clLoadVenues();return}
   if(manual){CL.msg='同步中…';CL.err='';clRender()}
@@ -2875,7 +2926,9 @@ function clHook(){const s=store.save,d=store.del;store.save=async m=>{await s(m)
 async function clStart(m){
   CL.db=window.SYS&&window.SYS.db;if(!CL.db)return;
   CL.user={id:m.id};CL.name=m.name;CL.role='coach';CL.err='';
-  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender()}
+  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadCalT(view.hm||today().slice(0,7));if(CL.cfg.cal)calCheck0()}
+/* 開啟過訂閱的，進來時安靜地確認一次連線 */
+async function calCheck0(){try{const q=await fetch(calUrl());CL.calOk=q.ok}catch(e){}if(WB.on&&view.p=='home')render()}
 function clInit(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){clSchedule();clLoadVenues()}});
   addEventListener('online',()=>{if(WB.me&&WB.on&&!CL.user)clStart(WB.me)})}
@@ -2908,7 +2961,7 @@ async function clAddTrial(){
   const go=async()=>{
     const {error}=await CL.db.from('trial_sessions').insert({session_date:F.d,start_time:F.t,duration_min:Number(F.u),area:F.s,store:CL_A[F.s].g=='nangang'?'nangang':'banqiao',client_code:code,result:F.r,source:F.src});
     if(error){CL.tmsg=clSrcErr('新增失敗',error);render();return}
-    F.c='';F.src='';CL.month=F.d.slice(0,7);await clLoadTrials();CL.tmsg='已新增，並已計入主管的統計。';render();clLoadVenues()};
+    F.c='';F.src='';CL.month=F.d.slice(0,7);await clLoadTrials();CL.tmsg='已新增，並已計入主管的統計。';render();clLoadVenues();clLoadCalT(CL.month)};
   const t2=(()=>{const a=clMin(F.t)+Number(F.u);return String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')})();
   const g=clGroupHit(F.d,F.s,F.t,t2);if(g){CL.tmsg=clLockText(F.s,g)+'（新增失敗）';render();return}
   const o=clOthers(F.d,F.s,F.t,t2);
@@ -2951,7 +3004,7 @@ function cloudHTML(){
    `<div class="row" style="align-items:center"><div class="mut" style="flex:0 0 auto">常用樓層</div><select onchange="clSetVenue(this.value)">${so(CL.cfg.venue)}</select></div>`+
    `<label class="row" style="align-items:center"><input type="checkbox" style="flex:0 0 22px;width:22px;min-height:22px" ${CL.cfg.auto?'checked':''} onchange="clSetAuto(this.checked)"><span>修改後自動同步</span></label>`+
    `<button class="pri" onclick="clSync(true)">立即同步</button>${CL.msg?`<div class="mut" style="margin-top:6px">${esc(CL.msg)}</div>`:''}`+
-   `<div class="mut" style="margin-top:10px"><b>會送出的內容</b>：日期、開始時間、時長、場地（目前 ${rows.length} 堂，近 31 天到未來 60 天），以及你在「課表」寫的場地備註（目前 ${clNoteRows().length} 則，今天起 60 天內）。<br><b>不會送出</b>：會員姓名、評估、訓練內容、動作和訓練的備註。</div>${prev?`<div class="mut" style="margin-top:6px">接下來要送的：<br>${prev}</div>`:''}</div>`}
+   `<div class="mut" style="margin-top:10px"><b>會送出的內容</b>：日期、開始時間、時長、場地（目前 ${rows.length} 堂，近 31 天到未來 60 天），以及你在「課表」寫的場地備註（目前 ${clNoteRows().length} 則，今天起 60 天內）。${CL.cfg.cal?'你開啟了手機行事曆，所以也會送出未來 3 個月的上課時間和場地'+(CL.cfg.calN?'，以及會員名字的第一個字':'')+'。':''}<br><b>不會送出</b>：會員全名、評估、訓練內容、動作和訓練的備註。</div>${prev?`<div class="mut" style="margin-top:6px">接下來要送的：<br>${prev}</div>`:''}</div>`}
 
 const clCurV=(m,d)=>{const t=(m.times||{})[d]||{};return CL.pend&&CL.pend.k==m.id+'|'+d?CL.pend.v:clTA(t)};
 function clVenueChange(v){const m=cur(),d=sd(),t=(m.times||{})[d];CL.pend={k:m.id+'|'+d,v};if(t&&t.s&&!clGroupHit(d,v,t.s,t.e))saveTime();else clPaint()}
@@ -3005,7 +3058,7 @@ WB.start=async function(me,offline){
   else{render()}
   if(!offline)clStart(me)};
 WB.back=function(){render();scrollTo(0,0);if(!CL.user&&WB.me&&navigator.onLine)clStart(WB.me)};
-WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
+WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.calT={};CL.lastCal=null;CL.calOk=false;CL.calMsg='';CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
 
 </script>
 </body>
