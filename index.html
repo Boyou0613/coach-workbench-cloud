@@ -136,6 +136,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .vnote{display:block;white-space:normal;min-width:130px;max-width:260px;font-size:13px;font-weight:600;color:var(--ac2);overflow-wrap:anywhere}
 #sys{--src1:#257de0;--src2:#f47230;--src3:#00b894}
 @media (prefers-color-scheme:dark){#sys{--src1:#338ced;--src2:#e76624;--src3:#00a888}}
+#sys .ann{border-left:4px solid var(--ac2);background:var(--in);border-radius:10px;padding:10px 12px;margin:8px 0}
+#sys .ann p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600}
+#sys .ann .split{align-items:center}
+#sys .ann button{flex:0 0 auto;white-space:nowrap}
+#sys .ann.old{opacity:.6}
+#sys #ann-form{margin-bottom:14px}
+#sys #ann-form .btn-row button{flex:1}
 #sys .pie{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 #sys .pie svg{width:150px;height:150px;flex:0 0 auto}
 #sys .pie path,#sys .pie circle{stroke:var(--card);stroke-width:2}
@@ -190,6 +197,19 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       <span id="role-tag" class="role-tag"></span>
     </div>
     <button id="logout-btn" type="button" class="quiet">登出</button>
+  </div>
+
+  <!-- 布達事項：主管發布，教練與櫃檯只能看 -->
+  <div class="panel" id="ann-panel" hidden>
+    <h2>布達事項</h2>
+    <div id="ann-form" hidden>
+      <p class="muted">發布後，所有教練和櫃檯都看得到。櫃檯螢幕可能被會員看到，請不要寫會員姓名或內部敏感的事。</p>
+      <div class="field"><label for="ann-body">內容</label><textarea id="ann-body" rows="3" maxlength="500" placeholder="例如：今天下午 3 點二店冷氣維修，請改用 3 樓"></textarea></div>
+      <div class="field"><label for="ann-until">顯示到哪一天（不填就一直顯示，直到刪除）</label><input id="ann-until" type="date"></div>
+      <div class="btn-row"><button id="ann-add" type="button">發布</button></div>
+    </div>
+    <p id="ann-error" class="error" role="alert"></p>
+    <div id="ann-list"></div>
   </div>
 
   <!-- 共用：即時狀態。教練與主管看到相同內容。 -->
@@ -902,6 +922,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("stats-panel").hidden = !isManager;
       $("list-panel").hidden = !isManager;
       $("source-panel").hidden = !isManager;
+      $("ann-form").hidden = !isManager;
+      $("ann-panel").hidden = !isManager;   // 教練與櫃檯：有布達事項才顯示
+      $("ann-list").replaceChildren();
       $("avail-panel").hidden = !isManager;
       $("walkin-panel").hidden = false;   // 三種帳號都能登記自主訓練
       if (isManager) {
@@ -920,11 +943,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("app").hidden = true;
       appView.hidden = false;
       clearInterval(statusTimer);
-      statusTimer = setInterval(() => { loadStatus(); loadVenues(); loadWalkins(); }, me.role === "display" ? 30000 : 60000);
+      statusTimer = setInterval(() => { loadStatus(); loadVenues(); loadWalkins(); loadAnn(); }, me.role === "display" ? 30000 : 60000);
       $("venue-date").value = tpeNow().date;
       $("walkin-date").value = todayStr();
       $("walkin-time").value = minToHHMM(Math.floor(tpeNow().min / 30) * 30);
-      const jobs = [loadStatus(), loadVenues(), loadWalkins()];
+      const jobs = [loadAnn(), loadStatus(), loadVenues(), loadWalkins()];
       if (me.role === "manager") jobs.push(loadAvail());
       if (me.role === "manager") jobs.push(loadAll());
       await Promise.all(jobs);
@@ -1275,6 +1298,87 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         : "這間店這天沒有樓層時段達上限。";
     }
 
+
+    // ---------- 布達事項 ----------
+    async function loadAnn() {
+      if (!me) return;
+      const isManager = me.role === "manager";
+      const { data, error } = await db.from("announcements")
+        .select("id, body, show_until, author_name, created_at")
+        .order("created_at", { ascending: false }).limit(50);
+      if (error) {
+        if (isManager) $("ann-error").textContent = error.code === "PGRST205" || error.code === "42P01"
+          ? "請先在 Supabase 執行 announcements.sql。" : errText("讀取布達事項失敗", error);
+        return;
+      }
+      const today = tpeNow().date;
+      const old = (r) => !!r.show_until && r.show_until < today;
+      const rows = (data || []).filter((r) => isManager || !old(r));
+      $("ann-panel").hidden = !isManager && !rows.length;
+      const box = $("ann-list");
+      // 刪除確認中不要重畫，免得按鈕跳回去
+      if (box.querySelector("[data-armed]")) return;
+      box.replaceChildren();
+      if (!rows.length) {
+        const p = document.createElement("p");
+        p.className = "empty";
+        p.textContent = "目前沒有布達事項。";
+        box.appendChild(p);
+      }
+      rows.forEach((r) => {
+        const div = document.createElement("div");
+        div.className = "ann" + (old(r) ? " old" : "");
+        const p = document.createElement("p");
+        p.textContent = r.body;
+        const foot = document.createElement("div");
+        foot.className = "split";
+        const info = document.createElement("span");
+        info.className = "muted";
+        info.textContent = r.author_name + "　" + new Date(r.created_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) +
+          (r.show_until ? "　" + (old(r) ? "已過期，教練和櫃檯看不到" : "顯示到 " + Number(r.show_until.slice(5, 7)) + "/" + Number(r.show_until.slice(8))) : "");
+        foot.appendChild(info);
+        if (isManager) {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "quiet small";
+          del.textContent = "刪除";
+          del.addEventListener("click", async () => {
+            if (!del.dataset.armed) {
+              del.dataset.armed = "1";
+              del.textContent = "確定刪除？";
+              setTimeout(() => { delete del.dataset.armed; del.textContent = "刪除"; }, 4000);
+              return;
+            }
+            del.disabled = true;
+            const { error } = await db.from("announcements").delete().eq("id", r.id);
+            del.disabled = false;
+            delete del.dataset.armed;
+            $("ann-error").textContent = error ? errText("刪除失敗", error) : "";
+            await loadAnn();
+          });
+          foot.appendChild(del);
+        }
+        div.append(p, foot);
+        box.appendChild(div);
+      });
+    }
+    async function addAnn() {
+      const body = $("ann-body").value.trim(), until = $("ann-until").value;
+      if (!body) { $("ann-error").textContent = "請先填寫內容。"; return; }
+      if (until && until < tpeNow().date) { $("ann-error").textContent = "顯示日期不能早於今天。"; return; }
+      const btn = $("ann-add");
+      btn.disabled = true;
+      $("ann-error").textContent = "";
+      const { error } = await db.from("announcements").insert({ body, show_until: until || null, author_name: me.name });
+      btn.disabled = false;
+      if (error) {
+        $("ann-error").textContent = error.code === "PGRST205" ? "請先在 Supabase 執行 announcements.sql。" : errText("發布失敗", error);
+        return;
+      }
+      $("ann-body").value = "";
+      $("ann-until").value = "";
+      await loadAnn();
+    }
 
     // ---------- 會員自主訓練預約（時段、樓層、會員姓名、人數） ----------
     let walkinRows = [];
@@ -2097,6 +2201,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
     $("logout-btn").addEventListener("click", () => window.SYS.logout());
     $("walkin-add").addEventListener("click", addWalkin);
+    $("ann-add").addEventListener("click", addAnn);
     $("avail-refresh").addEventListener("click", loadAvail);
     $("gc-area-sel").addEventListener("change", gcAreaSync);
     $("venue-store").addEventListener("change", renderVenues);
@@ -2591,8 +2696,8 @@ function logsHTML(m){
   const g={};m.logs.forEach((l,i)=>(g[l.d]=g[l.d]||[]).push([l,i]));const all=Object.keys(g).sort().reverse(),ks=all.slice(0,view.lall?9999:20),W=['日','一','二','三','四','五','六'];
   return `<h2 style="margin:16px 2px 0">最近紀錄</h2>`+(ks.length?ks.map(d=>`<div class="card"><div class="split"><b>${esc(d)}</b><span class="mut">週${W[new Date(d+'T00:00').getDay()]}｜${g[d].length} 個動作</span></div>`+g[d].map(([l,i])=>view.le===i&&view.lw=='r'?logEditHTML(m,i):`<div class="split" style="margin:6px 0;align-items:center"><span style="flex:1">${esc(l.ex)} ${l.kg!=null?esc(l.kg)+'kg×'+esc(l.sets)+'×'+esc(l.reps):''}${l.rpe!=null?' RPE'+esc(l.rpe):''}${l.sore?` <span class="warn">${esc(l.sore)}${l.pain!=null?' '+esc(l.pain)+'/10':''}</span>`:''}${l.note?`<div class="mut">${esc(l.note)}</div>`:''}</span><button class="ib" onclick="editLog(${i},'r')">✎</button></div>`).join('')+`</div>`).join('')+(all.length>20?`<button style="width:100%" onclick="view.lall=!view.lall;render()">${view.lall?'只顯示最近 20 天':'顯示更早的紀錄（共 '+all.length+' 天）'}</button>`:''):'<div class="card mut">還沒有紀錄</div>');
 }
-const navTo=p=>{if(!document.getElementById('sys').hidden)SYS.closeBoard();go(p);if(p=='home')pcAuto()};
-const topNav=c=>`<div class="row"><button class="${c=='board'?'pri':''}" onclick="SYS.openBoard()" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('board',2)}看板</button><button class="${c=='home'?'pri':''}" onclick="navTo('home')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('home',2)}總覽</button><button class="${c=='list'?'pri':''}" onclick="navTo('list')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('people',2)}會員</button><button class="${c=='cloud'?'pri':''}" onclick="navTo('cloud')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('bolt',2)}體驗課</button></div>`;
+const navTo=p=>{if(!document.getElementById('sys').hidden)SYS.closeBoard();go(p);clLoadAnn();if(p=='home')pcAuto()};
+const topNav=c=>`<div class="row"><button class="${c=='board'?'pri':''}" onclick="SYS.openBoard()" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('board',2)}看板</button><button class="${c=='home'?'pri':''}" onclick="navTo('home')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('home',2)}總覽${annNew()?'<span style="color:var(--ac2)" aria-label="有新的布達事項">●</span>':''}</button><button class="${c=='list'?'pri':''}" onclick="navTo('list')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('people',2)}會員</button><button class="${c=='cloud'?'pri':''}" onclick="navTo('cloud')" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:10px 2px;white-space:nowrap;font-size:14px">${px('bolt',2)}體驗課</button></div>`;
 const openTrain=(id,d)=>{view={p:'m',id,tab:4,sd:d,td:d,cm:d.slice(0,7)};render();scrollTo(0,0)};
 const openDay=(id,d)=>{view={p:'m',id,tab:3,sd:d,cm:d.slice(0,7)};render();scrollTo(0,0)};
 const NOTEKW=/痛|不舒服|不適|痠|酸|緊|卡|麻|拉傷|扭|受傷|怪怪|不順|代償|夾|刺|僵/;
@@ -2655,6 +2760,17 @@ function calSub(){return `<details style="margin-top:10px;border-top:1px solid v
    :`<div class="mut">在 iPhone 打開「行事曆」App → 下方「行事曆」→ 點要分享的行事曆旁邊的 ⓘ → 打開「公開行事曆」→「分享連結」→「拷貝」，再貼到這裡。</div><input id="pcu" style="margin-top:8px" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="webcal://…icloud.com/published/…" value="${esc(view.pu||'')}" oninput="view.pu=this.value"><button class="pri" style="margin-top:8px" onclick="pcAdd()"${pcBusy?' disabled':''}>${pcBusy?'讀取中…':'連結'}</button>`)+
   (pcMsg?`<div class="warn" style="margin-top:8px">${esc(pcMsg)}</div>`:'')+
   `<div class="mut" style="margin-top:8px">連結和行程只存在這台裝置，主管和其他教練看不到。</div></details>`}
+/* 主管的布達事項：顯示在總覽最上面，按「知道了」後不再標示為新的 */
+const ANK='coach-ann-seen';let annSeen=[];try{annSeen=JSON.parse(localStorage.getItem(ANK)||'[]')}catch(e){}
+const annNew=()=>CL.ann.filter(a=>!annSeen.includes(a.id)).length;
+async function clLoadAnn(){if(!CL.db||!CL.user)return;
+  const {data,error}=await CL.db.from('announcements').select('id,body,show_until,author_name,created_at').order('created_at',{ascending:false}).limit(50);if(error||!CL.user)return;
+  const l=(data||[]).filter(a=>!a.show_until||a.show_until>=today()),same=JSON.stringify(l)==JSON.stringify(CL.ann);CL.ann=l;
+  if(!same&&WB.on&&(view.p=='home'||view.p=='list')&&!document.querySelector('#modal .mb,#imod .mb')&&!(document.activeElement&&document.activeElement.matches('input,select,textarea')))render()}
+function annOk(){annSeen=CL.ann.map(a=>a.id);try{localStorage.setItem(ANK,JSON.stringify(annSeen))}catch(e){}render()}
+function annCard(){if(!CL.ann.length)return '';const n=annNew();
+  return `<div class="card"><h2>布達事項</h2>`+CL.ann.map(a=>`<div style="border-left:4px solid var(--ac2);background:var(--in);border-radius:10px;padding:10px 12px;margin:8px 0"><div style="white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600">${annSeen.includes(a.id)?'':'<span style="color:var(--ac2)">【新】</span>'}${esc(a.body)}</div><div class="mut">${esc(a.author_name)}　${esc(new Date(a.created_at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}))}</div></div>`).join('')+(n?'<button style="width:100%" onclick="annOk()">知道了</button>':'')+`</div>`}
+setInterval(()=>{if(WB.on&&!document.hidden)clLoadAnn()},60000);
 /* 行事曆上某個月的體驗課 */
 async function clLoadCalT(mo){if(!CL.db||!CL.user)return;const f=mo+'-01',n=addDays(addDays(f,31).slice(0,7)+'-01',0);
   const a=await CL.db.from('trial_sessions').select('*').gte('session_date',f).lt('session_date',n);
@@ -2685,7 +2801,7 @@ function homeHTML(){
   const at=[...nt,...an,...ot];
   const st=(n,t)=>`<div class="card" style="margin:8px 0;text-align:center"><div class="big"><b>${n}</b></div><div class="mut">${t}</div></div>`,row=(m,c,f,t)=>`<div style="margin:8px 0;cursor:pointer" onclick="${f}"><b>${t?`<span class="tm">${esc(t)}</span>`:''}${esc(m.name)}</b> <span class="mut">${c}</span></div>`;
   return topNav('home')+`<h1>總覽</h1><div class="mut">${td}（週${W[wd]}）${notice?'｜'+esc(notice):''}</div><div class="row">${st(members.length,'會員')}${st(wk,'本週課程')}${st(mo,'本月已上課')}</div>`+
-   homeCal()+
+   annCard()+homeCal()+
    `<div class="card"><h2>今日課程</h2>`+(tdy.length?tdy.map(([m,p,l,t])=>row(m,p.length?'預排 '+p.length+' 個：'+p.slice(0,3).map(x=>esc(x.ex)).join('、')+(p.length>3?'…':''):l.length?'已記錄 '+l.length+' 個動作':'尚未預排動作',`openTrain('${m.id}','${td}')`,t&&t.s)).join(''):(doneN?'<div class="mut">今天的課程都已經結束了。</div>':'<div class="mut">今天沒有安排。到會員的「課表」預排課程。</div>'))+`</div>`+
    `<div class="card"><h2>未來 7 天</h2>`+(up.length?up.map(([d,m])=>row(m,esc(d.slice(5))+'（週'+W[new Date(d+'T00:00').getDay()]+'）'+m.plan[d].length+' 個動作',`openDay('${m.id}','${d}')`)).join(''):'<div class="mut">未來 7 天還沒有預排課程</div>')+`</div>`+
    `<div class="card"><h2>需要關注</h2>`+(at.length?at.slice(0,10).map(ar).join('')+(at.length>10?`<div class="mut">還有 ${at.length-10} 項未顯示</div>`:''):'<div class="mut">目前沒有需要特別關注的項目 '+pxi('thumb',2,'color:var(--mut)')+'</div>')+`</div>`+
@@ -2870,7 +2986,7 @@ const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未
 const CL_A={yi1:{n:'一店 1 樓',g:'yi',cap:2},yi2:{n:'一店 2 樓',g:'yi',cap:1},er2:{n:'二店 2 樓',g:'er',cap:2},er3:{n:'二店 3 樓',g:'er',cap:2},er4:{n:'二店 4 樓（核心床）',g:'er',cap:1,lock:1},ng_pt:{n:'南港 私人教學課程空間',g:'nangang',cap:3},ng_yoga:{n:'南港 瑜伽教室',g:'nangang',cap:2,lock:1},ng_core:{n:'南港 核心床團課教室',g:'nangang',cap:2,lock:1}};
 const clArea=x=>CL_A[x]?x:({yi:'yi1',er:'er2',nangang:'ng_pt'})[x]||'yi1';
 const clAreaOpts=cur=>Object.keys(CL_G).map(g=>`<optgroup label="${CL_G[g]}">`+Object.keys(CL_A).filter(k=>CL_A[k].g==g).map(k=>`<option value="${k}"${k==cur?' selected':''}>${CL_A[k].n}</option>`).join('')+'</optgroup>').join('');
-const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',calT:{},timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
+const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',ann:[],calT:{},timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
 try{Object.assign(CL.cfg,JSON.parse(localStorage.getItem(CLK)||'{}'))}catch(e){}
 CL.cfg.area=clArea(CL.cfg.area||CL.cfg.venue);delete CL.cfg.venue;
 CL.f.s=CL.cfg.area;
@@ -2937,11 +3053,11 @@ function clHook(){const s=store.save,d=store.del;store.save=async m=>{await s(m)
 async function clStart(m){
   CL.db=window.SYS&&window.SYS.db;if(!CL.db)return;
   CL.user={id:m.id};CL.name=m.name;CL.role='coach';CL.err='';
-  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadCalT(view.hm||today().slice(0,7));pcAuto();
+  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadAnn();clLoadCalT(view.hm||today().slice(0,7));pcAuto();
   /* 舊版曾把課表送到雲端給手機訂閱，這功能已移除，開啟過的自動關閉並刪掉雲端資料 */
   if(CL.cfg.cal){const {error}=await CL.db.rpc('calendar_close');if(!error){delete CL.cfg.cal;delete CL.cfg.calN;clSave()}}}
 function clInit(){
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){clSchedule();clLoadVenues();pcAuto()}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){clSchedule();clLoadVenues();pcAuto();clLoadAnn()}});
   addEventListener('online',()=>{if(WB.me&&WB.on&&!CL.user)clStart(WB.me)})}
 const CL_WD=['','週一','週二','週三','週四','週五','週六','週日'];
 async function clLoadAvail(){
@@ -3069,7 +3185,7 @@ WB.start=async function(me,offline){
   else{render()}
   if(!offline)clStart(me)};
 WB.back=function(){render();scrollTo(0,0);if(!CL.user&&WB.me&&navigator.onLine)clStart(WB.me)};
-WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.calT={};CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
+WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.calT={};CL.ann=[];CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
 
 </script>
 </body>
