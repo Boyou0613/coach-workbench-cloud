@@ -976,12 +976,12 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       if (error) {
         const c = cachedMe();
         if (c && c.id === user.id && c.role === "coach" && isNetErr(error)) { enterCoach(c, true); return; }
-        await db.auth.signOut();
+        await db.auth.signOut({ scope: "local" });
         showLogin(errText("讀取角色失敗", error));
         return;
       }
       if (!data) {
-        await db.auth.signOut();
+        await db.auth.signOut({ scope: "local" });
         showLogin("這個帳號還沒有設定角色，請聯絡管理員。");
         return;
       }
@@ -1012,7 +1012,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     window.SYS.logout = async () => {
       try { localStorage.removeItem("coach-board"); } catch (e) {}
       clearInterval(statusTimer);
-      try { await db.auth.signOut(); } catch (e) {}
+      // 櫃檯帳號多台共用：只登出這一台；教練、主管維持所有裝置一起登出
+      try { await db.auth.signOut({ scope: me && me.role === "display" ? "local" : "global" }); } catch (e) {}
       clearMe();
       window.WB.stop();
       showLogin();
@@ -2844,40 +2845,39 @@ function homeCal(){
   return `<div class="card"><h2>行事曆</h2><div class="split" style="align-items:center"><button onclick="hcNav(-1)" aria-label="上個月">‹</button><b>${Y}年${M}月</b><button onclick="hcNav(1)" aria-label="下個月">›</button></div>`+
    `<div class="mut" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center">${W.map(x=>`<div>${x}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px">${c}</div>`+
    `<div style="margin-top:12px"><b>${d==today()?'今天　':''}${esc(d.slice(5))}（週${W[new Date(d+'T00:00').getDay()]}）</b></div>`+
-   (L.length?L.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><span class="tm">${esc(pcTime(x))}</span><b>${esc(x.n)}</b>${x.a?` <span class="mut">${esc(x.a)}</span>`:''}</div>`).join(''):`<div class="mut" style="margin-top:4px">${PC.url?'這天沒有行程':'還沒連結手機行事曆，打開下面的「手機行事曆」設定。'}</div>`)+
+   (L.length?L.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><span class="tm">${esc(pcTime(x))}</span><b>${esc(x.n)}</b>${x.a?` <span class="mut">${esc(x.a)}</span>`:''}</div>`).join(''):`<div class="mut" style="margin-top:4px">${PC.last?'這天沒有行程':'還沒連結手機行事曆，打開下面的「手機行事曆」設定。'}</div>`)+
    `<div class="mut" style="margin-top:8px">這裡顯示你手機行事曆的行程，只能看，要改請在手機上改。</div>`+calSub()+`</div>`}
-/* 手機行事曆 → 這裡（只讀）。連結和行程只存在這台裝置；讀取時經過 Supabase 的 phone-calendar 轉送，不會留存 */
-const PCK='coach-phonecal';let PC={url:'',ev:[],at:0},pcMsg='',pcOk='',pcBusy=false;
-try{Object.assign(PC,JSON.parse(localStorage.getItem(PCK)||'{}'))}catch(e){}
-const pcSave=()=>{try{PC.url?localStorage.setItem(PCK,JSON.stringify(PC)):localStorage.removeItem(PCK)}catch(e){}};
-const PCERR={badurl:'這不是 iCloud 公開行事曆的連結。連結應該是 webcal:// 開頭，中間有 icloud.com/published。',notpublic:'讀不到這個行事曆。請確認手機上的「公開行事曆」還開著，再重新複製連結。',toobig:'這個行事曆的內容太多，讀不進來。請另外開一個行事曆分享。',auth:'登入狀態過期了，請重新登入。',unreachable:'暫時連不到 iCloud，請稍後再試。'};
-const pcDraw=()=>{if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb')&&!(document.activeElement&&document.activeElement.id=='pcu'))render()};
-async function pcLoad(url){
-  if(!CL.db||!CL.user){pcMsg='需要連線才能更新。';pcDraw();return false}
-  if(pcBusy)return false;pcBusy=true;pcOk='';pcMsg='';pcDraw();let ok=false;
-  try{const {data,error}=await Promise.race([CL.db.functions.invoke('phone-calendar',{body:{url}}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),30000))]);
-    if(error||!data)pcMsg=navigator.onLine?'連不到讀取功能。請確認 Supabase 的 Edge Function「phone-calendar」已經部署。':'目前沒有網路，先顯示上次的行程。';
-    else if(data.error)pcMsg=PCERR[data.error]||PCERR.unreachable;
-    else{const key=x=>[x.s,x.e,x.t,x.l].join('|'),had=new Set(PC.ev.map(key)),ev=data.events||[],now=new Set(ev.map(key)),add=ev.filter(x=>!had.has(key(x))).length,del=PC.ev.filter(x=>!now.has(key(x))).length,first=!PC.at;
-      PC={url,ev,at:Date.now()};pcSave();pcMsg='';ok=true;
-      pcOk='已讀取，共 '+ev.length+' 個行程。'+(first?'':add||del?'和上次比：新增 '+add+' 個、移除 '+del+' 個。':'和上次一樣，iCloud 目前沒有給新的行程。')}}
-  catch(e){pcMsg=PCERR.unreachable}
-  pcBusy=false;pcDraw();return ok}
-const pcAuto=()=>{if(PC.url&&CL.user&&Date.now()-PC.at>3e5)pcLoad(PC.url)};
-async function pcAdd(){const u=V('pcu').trim();if(!u){pcMsg='請先貼上連結。';render();return}document.activeElement&&document.activeElement.blur();view.pu=u;if(await pcLoad(u)){view.pu='';render()}}
-function pcOff(){ask('移除後，這台裝置上的手機行程會一起清掉。手機裡的行程不受影響。確定移除？',()=>{PC={url:'',ev:[],at:0};pcSave();pcOk='';pcMsg='已移除。如果不再需要，記得到手機把「公開行事曆」關掉。';render()},'確定移除')}
+/* 手機行事曆 → 這裡（只讀）。手機的「捷徑」把行程送到 Supabase，名字最後一個字先改成 ○ 才存；只有自己的帳號讀得到 */
+const PCK='coach-phonecal';let PC={on:false,ev:[],at:0,last:''},pcMsg='',pcOk='',pcBusy=false,pcTok='';
+try{const o=JSON.parse(localStorage.getItem(PCK)||'{}');if(o.on)Object.assign(PC,o)}catch(e){}
+const pcSave=()=>{try{PC.on?localStorage.setItem(PCK,JSON.stringify(PC)):localStorage.removeItem(PCK)}catch(e){}};
+const pcErr=(p,e)=>e&&e.code=='PGRST202'?p+'：請先在 Supabase 執行 phone_shortcut.sql。':!navigator.onLine?'目前沒有網路，先顯示上次的行程。':clErr(p,e);
+const pcDraw=()=>{if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb'))render()};
+async function pcLoad(manual){
+  if(!CL.db||!CL.user){if(manual){pcMsg='需要連線才能更新。';pcDraw()}return}
+  if(pcBusy)return;pcBusy=true;if(manual){pcOk='';pcMsg='';pcDraw()}
+  const {data,error}=await CL.db.rpc('phone_read');pcBusy=false;if(!CL.user)return;
+  if(error){if(manual||PC.on)pcMsg=pcErr('讀取失敗',error)}
+  else if(!data){PC={on:false,ev:[],at:0,last:''};pcSave()}
+  else{const old=PC.last;PC={on:true,ev:data.events||[],at:Date.now(),last:data.last||''};pcSave();pcMsg='';if(manual)pcOk=!PC.last?'':PC.last==old?'已經是最新的。手機還沒有送來新的內容，請執行一次捷徑。':'已更新，共 '+PC.ev.length+' 個行程。'}
+  pcDraw()}
+const pcAuto=()=>{if(CL.user&&Date.now()-PC.at>6e4)pcLoad(false)};
+async function pcOpen(){const {data,error}=await CL.db.rpc('phone_open');if(error){pcMsg=pcErr('開啟失敗',error);render();return}pcTok=data;pcMsg='';PC.on=true;pcSave();render()}
+function pcOff(){ask('關閉後，雲端上的手機行程會全部刪除，捷徑也會失效。手機裡的行程不受影響。確定關閉？',async()=>{const {error}=await CL.db.rpc('phone_close');if(error)pcMsg=pcErr('關閉失敗',error);else{PC={on:false,ev:[],at:0,last:''};pcTok='';pcSave();pcOk='';pcMsg='已關閉，手機上的捷徑可以刪掉了。'}render()},'確定關閉')}
+const PCV={u:()=>CL_URL+'/rest/v1/rpc/phone_push',k:()=>CL_KEY,t:()=>pcTok};
+async function pcCopy(k,b){b.textContent=(await copyText(PCV[k]()))?'已複製':'失敗';setTimeout(()=>{b.textContent='複製'},1500)}
 /* 手機行程依日期分好；跨日的行程每天都列 */
 function pcItems(){const o={};PC.ev.forEach(x=>{const a=x.s.slice(0,10),last=x.a?(x.e>a?addDays(x.e,-1):a):(x.e.slice(11)=='00:00'&&x.e.slice(0,10)>a?addDays(x.e.slice(0,10),-1):x.e.slice(0,10));
   for(let d=a,i=0;d<=last&&i<400;d=addDays(d,1),i++)(o[d]=o[d]||[]).push({s:x.a||d>a?'':x.s.slice(11),e:x.a?'':d<last?'':x.e.slice(11)=='00:00'?'24:00':x.e.slice(11),n:x.t,a:x.l,al:x.a||(d>a&&d<last)})});return o}
 const pcTime=x=>x.al?'整天':x.s&&x.e?(x.s==x.e?x.s:x.s+'–'+x.e):x.s?x.s+' 起':'到 '+x.e;
 /* 列出讀到的接下來 5 個行程，方便確認分享的是不是對的行事曆 */
-function pcNext(){const n=new Date(),t=today()+'T'+String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'),L=PC.ev.filter(x=>x.a?x.e>today():x.e>=t).slice(0,5);
-  return `<div class="mut" style="margin-top:6px">${L.length?'讀到的接下來行程：<br>'+L.map(x=>esc(x.s.slice(5,10)+' '+(x.a?'整天':x.s.slice(11))+'　'+x.t)).join('<br>'):'這個行事曆裡沒有接下來的行程，可能分享到別的行事曆了。'}</div>`}
-function calSub(){return `<details style="margin-top:10px;border-top:1px solid var(--bd);padding-top:10px"${view.co?' open':''} ontoggle="view.co=this.open"><summary style="cursor:pointer;font-weight:600;min-height:32px">手機行事曆${PC.url?' <span class="up">已連結</span>':''}</summary>`+
-  (PC.url?`<div class="mut">${pcBusy?'更新中…':PC.at?'上次更新 '+fmtT(PC.at):''}</div>${pcOk&&!pcBusy?`<div class="up" style="margin-top:4px">${esc(pcOk)}</div>`:''}${pcNext()}<div class="row"><button class="pri" onclick="pcLoad(PC.url)"${pcBusy?' disabled':''}>${pcBusy?'更新中…':'立即更新'}</button><button class="warn" onclick="pcOff()">移除連結</button></div>`
-   :`<div class="mut">在 iPhone 打開「行事曆」App → 下方「行事曆」→ 點要分享的行事曆旁邊的 ⓘ → 打開「公開行事曆」→「分享連結」→「拷貝」，再貼到這裡。</div><input id="pcu" style="margin-top:8px" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="webcal://…icloud.com/published/…" value="${esc(view.pu||'')}" oninput="view.pu=this.value"><button class="pri" style="margin-top:8px" onclick="pcAdd()"${pcBusy?' disabled':''}>${pcBusy?'讀取中…':'連結'}</button>`)+
-  (pcMsg?`<div class="warn" style="margin-top:8px">${esc(pcMsg)}</div>`:'')+
-  `<div class="mut" style="margin-top:8px">連結和行程只存在這台裝置，主管和其他教練看不到。</div></details>`}
+const pcRow=(n,k)=>`<div class="split" style="align-items:center;margin:8px 0"><span style="min-width:0"><b>${n}</b><div class="mut" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(PCV[k]())}</div></span><button style="flex:0 0 auto" onclick="pcCopy('${k}',this)">複製</button></div>`;
+function calSub(){const w=x=>`<details style="margin-top:10px;border-top:1px solid var(--bd);padding-top:10px"${view.co?' open':''} ontoggle="view.co=this.open"><summary style="cursor:pointer;font-weight:600;min-height:32px">手機行事曆${PC.last?' <span class="up">已連結</span>':PC.on?' <span class="mut">設定中</span>':''}</summary>${x}${pcMsg?`<div class="warn" style="margin-top:8px">${esc(pcMsg)}</div>`:''}</details>`;
+  if(!CL.db||!CL.user)return w('<div class="mut">需要連線才能設定或更新。</div>');
+  if(!PC.on)return w('<div class="mut" style="margin:6px 0">用 iPhone 的「捷徑」把行程送進來，不用公開行事曆。會員名字的最後一個字會改成 ○ 再存到雲端，只有你的帳號看得到。</div><button class="pri" onclick="pcOpen()">開始設定</button>');
+  const keys=pcTok?`<div style="background:var(--in);border-radius:12px;padding:6px 12px;margin-top:8px"><div class="mut" style="margin-top:4px">做捷徑時要貼的三個內容。代碼請不要外傳。</div>${pcRow('網址','u')}${pcRow('apikey','k')}${pcRow('p_token（你的代碼）','t')}</div>`:`<button style="width:100%;margin-top:8px" onclick="pcOpen()">顯示捷徑要貼的內容</button>`;
+  return w(`<div class="${PC.last?'mut':'warn'}" style="margin-top:4px">${PC.last?'手機上次送來：'+fmtT(PC.last)+'，目前共 '+PC.ev.length+' 個行程':'還沒收到手機送來的行程。做好捷徑後執行一次，再按「立即更新」。'}</div>${pcOk&&!pcBusy?`<div class="up" style="margin-top:4px">${esc(pcOk)}</div>`:''}`+
+   `<div class="row"><button class="pri" onclick="pcLoad(true)"${pcBusy?' disabled':''}>${pcBusy?'更新中…':'立即更新'}</button><button class="warn" onclick="pcOff()">關閉</button></div>`+keys)}
 /* 主管的布達事項：顯示在總覽最上面，按「知道了」後不再標示為新的 */
 const ANK='coach-ann-seen';let annSeen=[];try{annSeen=JSON.parse(localStorage.getItem(ANK)||'[]')}catch(e){}
 const annKey=a=>a.updated_at?a.id+'|'+a.updated_at:a.id; /* 主管修改過就會重新標示為新 */
@@ -3301,7 +3301,7 @@ WB.start=async function(me,offline){
   else{render()}
   if(!offline)clStart(me)};
 WB.back=function(){render();scrollTo(0,0);if(!CL.user&&WB.me&&navigator.onLine)clStart(WB.me)};
-WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];CL.lastNote=null;CL.ann=[];CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
+WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];pcTok='';CL.lastNote=null;CL.ann=[];CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
 
 </script>
 </body>
