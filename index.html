@@ -620,8 +620,12 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
   // ==ROSTER-PARSER-START==
   // 班表規則（依使用者提供的圖例與說明）
-  // 區塊：肌轉＝板橋一店、肌轉 +＝板橋二店、肌轉 T＝南港。一店與二店的班別時間相同，都記為板橋。
+  // 區塊：肌轉＝板橋一店、肌轉 +＝板橋二店、肌轉 T＝南港。一店與二店的班別時間相同，store 都記為板橋，另外用 site 記是哪一間。
   const ROSTER_SECTIONS = { "肌轉": "banqiao", "肌轉+": "banqiao", "肌轉T": "nangang" };
+  const SECTION_SITE = { "肌轉": "yi", "肌轉+": "er", "肌轉T": "nangang" };
+  const PREFIX_SITE = { "T": "nangang", "二": "er", "一": "yi", "—": "yi", "―": "yi" };
+  // banqiao＝在板橋，但不確定是哪一間
+  const SITES = { yi: "一店", er: "二店", nangang: "南港", banqiao: "板橋（不確定）" };
   const SHIFT_TIMES = {
     banqiao: { G: ["09:00", "17:30"], N: ["13:30", "22:00"], A: ["11:30", "20:00"] },
     nangang: { G: ["06:50", "15:20"], N: ["11:30", "20:00"] }
@@ -670,7 +674,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     return out.sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
   }
 
-  function interpretCell(raw, home, isHoliday) {
+  function interpretCell(raw, home, isHoliday, homeSite) {
     const text = String(raw == null ? "" : raw).trim();
     if (!text) return { kind: "empty" };
     const t = text.replace(/[Ａ-Ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
@@ -683,7 +687,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       let range = SHIFT_TIMES[store] && SHIFT_TIMES[store][letter];
       if (store === "nangang" && letter === "G" && isHoliday) range = NANGANG_HOLIDAY_G;
       if (!range) return { kind: "unknown", text };
-      return { kind: "shift", shifts: [{ start_time: range[0], end_time: range[1], store, manual: false, guessed: false, code: t }] };
+      return { kind: "shift", shifts: [{ start_time: range[0], end_time: range[1], store, site: m[1] ? PREFIX_SITE[m[1].toUpperCase()] : homeSite, manual: false, guessed: false, code: t }] };
     }
 
     const parts = t.split(/[\s,，、]+/).filter(Boolean);
@@ -695,7 +699,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const b = parseClock(r[2]);
       if (!a || !b || b <= a) return { kind: "unknown", text };
       const store = guessStore(a, b, home);
-      out.push({ start_time: a, end_time: b, store, manual: true, guessed: store !== home, code: part });
+      out.push({ start_time: a, end_time: b, store, site: store === home ? homeSite : store, manual: true, guessed: store !== home, code: part });
     }
     return out.length ? { kind: "shift", shifts: out } : { kind: "unknown", text };
   }
@@ -743,7 +747,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       const label = String(row[0] == null ? "" : row[0]).trim();
       const key = normLabel(label);
       if (label && ROSTER_SECTIONS[key]) {
-        section = { label, store: ROSTER_SECTIONS[key] };
+        section = { label, store: ROSTER_SECTIONS[key], site: SECTION_SITE[key] };
         scanEventRow(r, section);
         continue;
       }
@@ -768,7 +772,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       for (let d = 1; d <= daysInMonth; d++) {
         const dow = new Date(year, month - 1, d).getDay();
         const isHoliday = !!(holidayFlags && holidayFlags[d]) || dow === 0 || dow === 6;
-        const it = interpretCell(row[d], section.store, isHoliday);
+        const it = interpretCell(row[d], section.store, isHoliday, section.site);
         if (it.kind === "empty") continue;
         if (it.kind === "off") { st.off++; continue; }
         if (it.kind === "unknown") {
@@ -1065,23 +1069,43 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       return STATUS_LABELS[r.status] || r.status;
     }
     let statusRows = [];
+    let siteRows = []; // 今天每位教練在哪間店值班（一店／二店／南港）
     let statusTimer = null;
 
     async function loadStatus() {
       if (!me) return;
-      const { data, error } = await db.rpc("coach_status_now");
+      const [{ data, error }, st] = await Promise.all([
+        db.rpc("coach_status_now"),
+        db.from("shift_sites").select("coach_id, coach_name, start_time, end_time, site").eq("shift_date", tpeNow().date)
+      ]);
       if (error) {
         $("status-error").textContent = errText("讀取即時狀態失敗", error);
         return;
       }
       $("status-error").textContent = "";
       statusRows = data || [];
+      siteRows = st.error ? [] : st.data || [];
       renderStatus();
       const stamp = new Date().toLocaleTimeString("zh-TW", { timeZone: "Asia/Taipei", hour12: false });
       $("status-time").textContent = "已更新（台北時間 " + stamp + "），每分鐘自動更新。";
     }
 
     const STATUS_ORDER = { group: 1, class: 2, event: 3, duty: 4, off: 5 };
+
+    // 現在在哪間店：上課中看課排在哪個樓層，其他看班表；都查不到就只知道是板橋
+    function siteOf(r) {
+      if (r.status === "off" || r.store !== "banqiao") return r.store;
+      const now = tpeNow();
+      const same = (x) => (r.coach_id && x.coach_id ? x.coach_id === r.coach_id : x.coach_name === r.coach_name) &&
+        toMin(x.start_time) <= now.min && toMin(x.end_time) > now.min;
+      if (r.status === "class" || r.status === "group") {
+        const v = venueRows.find((x) => x.session_date === now.date && x.kind !== "walkin" && AREAS[x.area] && same(x));
+        return v && AREAS[v.area].g !== "nangang" ? AREAS[v.area].g : "banqiao";
+      }
+      const d = siteRows.find((x) => x.site !== "nangang" && same(x));
+      return d ? d.site : "banqiao";
+    }
+    const SITE_LABEL = { yi: "一店", er: "二店", nangang: "南港", banqiao: "板橋" };
 
     function renderStatus() {
       const filter = $("status-store").value;
@@ -1090,20 +1114,20 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
       // 摘要：一眼看出現在幾個人在班、各在哪間店
       const working = statusRows.filter((r) => r.status !== "off");
-      const inBanqiao = working.filter((r) => r.store === "banqiao").length;
-      const inNangang = working.filter((r) => r.store === "nangang").length;
+      const count = (k) => working.filter((r) => siteOf(r) === k).length;
+      const parts = ["yi", "er", "nangang"].map((k) => SITE_LABEL[k] + " " + count(k));
+      if (count("banqiao")) parts.push("板橋未分店 " + count("banqiao"));
       if (!statusRows.length) {
         $("status-summary").textContent = "還沒有教練帳號。";
       } else if (!working.length) {
         $("status-summary").textContent = "目前沒有人在班。";
       } else {
-        $("status-summary").textContent = "目前在班 " + working.length + " 人（板橋 " + inBanqiao +
-          "、南港 " + inNangang + "），不在班 " + (statusRows.length - working.length) + " 人。";
+        $("status-summary").textContent = "目前在班 " + working.length + " 人（" + parts.join("、") + "），不在班 " + (statusRows.length - working.length) + " 人。";
       }
 
       // 在班的排前面，再依名字排
       statusRows
-        .filter((r) => !filter || r.store === filter)
+        .filter((r) => !filter || r.store === filter || siteOf(r) === filter)
         .slice()
         .sort((x, y) =>
           (STATUS_ORDER[x.status] || 9) - (STATUS_ORDER[y.status] || 9) ||
@@ -1121,7 +1145,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
           td.appendChild(document.createTextNode(statusText(r)));
           tr.appendChild(td);
 
-          tr.appendChild(cell(r.status === "off" ? "—" : (STORES[r.store] || "—")));
+          tr.appendChild(cell(r.status === "off" ? "—" : (SITE_LABEL[siteOf(r)] || "—")));
           tr.appendChild(cell(r.status === "off" || !r.until_time ? "—" : String(r.until_time).slice(0, 5)));
           body.appendChild(tr);
         });
@@ -1220,6 +1244,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       venueNotes = nt.data || [];
       venueWalk = wk.error ? null : wk.data || [];
       venueRows = data || [];
+      if (statusRows.length) renderStatus();
       renderVenues();
     }
 
@@ -2200,9 +2225,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         const td = document.createElement("td");
         const sel = document.createElement("select");
         sel.setAttribute("aria-label", "店別");
-        fillOptions(sel, STORES);
-        sel.value = sh.store;
-        sel.addEventListener("change", () => { sh.store = sel.value; renderRosterEvents(); });
+        fillOptions(sel, SITES);
+        sel.value = sh.site;
+        sel.addEventListener("change", () => {
+          sh.site = sel.value;
+          sh.store = sh.site === "nangang" ? "nangang" : "banqiao";
+          renderRosterEvents();
+        });
         td.appendChild(sel);
         if (sh.guessed) {
           const tag = document.createElement("span");
@@ -2264,6 +2293,15 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       }
       $("ro-done").textContent = "已匯入 " + data + " 筆（值班 " + (data - eventCount) + " 筆、活動 " + eventCount +
         " 筆），並取代了 " + y + " 年 " + m + " 月原有的資料。";
+      // 一店／二店另外存一張表；失敗時值班資料仍是新的，只是即時狀態只看得出「板橋」
+      const st = await db.rpc("replace_shift_sites", {
+        p_from: from, p_to: to,
+        p_rows: roPlan.shifts.filter((x) => x.site && x.site !== "banqiao").map((x) => ({
+          coach_id: x.coach_id, coach_name: x.coach_name, shift_date: x.date, start_time: x.start_time, end_time: x.end_time, site: x.site
+        }))
+      });
+      if (st.error) $("ro-error").textContent = "值班已匯入，但一店、二店沒有存到。" + (st.error.code === "PGRST202"
+        ? "請先在 Supabase 執行 shift_sites.sql，再重新匯入一次。" : errText("原因", st.error));
       await loadStatus();
     }
 
@@ -2273,7 +2311,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     fillAreaGroups($("c-store"), false);
     fillAreaGroups($("walkin-venue"), true);
     fillAreaGroups($("gc-area-sel"), false);
-    fillOptions($("status-store"), STORES);
+    fillOptions($("status-store"), { yi: "一店", er: "二店", nangang: "南港", banqiao: "板橋全部" });
     fillOptions($("gc-store"), STORES);
     $("venue-date").addEventListener("change", loadVenues);
     $("venue-refresh").addEventListener("click", loadVenues);
@@ -2691,7 +2729,7 @@ function saveTime(){const d=sd(),s0=V('cts'),e0=V('cte'),er=$('#terr'),say=t=>{i
   say('');const a=clArea(V('ctv')||CL.cfg.area);
   editQuiet(m=>{m.times=m.times||{};const old=m.times[d]||{};let n=old.n;
     if(s0&&!old.s&&!n&&(n=lastNote(m,d))){CL.carry=m.id+'|'+d;$('#ctn').value=n}
-    const o=s0?{s:s0,e:e0,a}:{};if(n)o.n=n;if(s0||n)m.times[d]=o;else delete m.times[d]});CL.pend=null;clPaint()}
+    const o=s0?{s:s0,e:e0,a}:{};if(n)o.n=n;if(s0&&old.p)o.p=1;if(s0||n)m.times[d]=o;else delete m.times[d]});CL.pend=null;clPaint()}
 /* 新排一堂課時，帶入這位會員前一堂課的備註；前一堂沒寫（或清掉了）就不帶 */
 function lastNote(m,d){const k=Object.keys(m.times||{}).filter(x=>x<d&&m.times[x]&&m.times[x].s).sort().pop();return k?m.times[k].n||'':''}
 function saveNote(){const d=sd(),n=V('ctn').trim();CL.carry='';
@@ -2852,7 +2890,7 @@ const PCK='coach-phonecal';let PC={on:false,ev:[],at:0,last:''},pcMsg='',pcOk=''
 try{const o=JSON.parse(localStorage.getItem(PCK)||'{}');if(o.on)Object.assign(PC,o)}catch(e){}
 const pcSave=()=>{try{PC.on?localStorage.setItem(PCK,JSON.stringify(PC)):localStorage.removeItem(PCK)}catch(e){}};
 const pcErr=(p,e)=>e&&e.code=='PGRST202'?p+'：請先在 Supabase 執行 phone_shortcut.sql。':!navigator.onLine?'目前沒有網路，先顯示上次的行程。':clErr(p,e);
-const pcDraw=()=>{if(WB.on&&view.p=='home'&&!document.querySelector('#modal .mb'))render()};
+const pcDraw=()=>{if(WB.on&&view.p=='home'&&!(document.activeElement&&document.activeElement.matches('select'))&&!document.querySelector('#modal .mb'))render()};
 async function pcLoad(manual){
   if(!CL.db||!CL.user){if(manual){pcMsg='需要連線才能更新。';pcDraw()}return}
   if(pcBusy)return;pcBusy=true;if(manual){pcOk='';pcMsg='';pcDraw()}
@@ -2871,13 +2909,102 @@ function pcItems(){const o={};PC.ev.forEach(x=>{const a=x.s.slice(0,10),last=x.a
   for(let d=a,i=0;d<=last&&i<400;d=addDays(d,1),i++)(o[d]=o[d]||[]).push({s:x.a||d>a?'':x.s.slice(11),e:x.a?'':d<last?'':x.e.slice(11)=='00:00'?'24:00':x.e.slice(11),n:x.t,a:x.l,al:x.a||(d>a&&d<last)})});return o}
 const pcTime=x=>x.al?'整天':x.s&&x.e?(x.s==x.e?x.s:x.s+'–'+x.e):x.s?x.s+' 起':'到 '+x.e;
 /* 列出讀到的接下來 5 個行程，方便確認分享的是不是對的行事曆 */
+/* ===== 待確認的課：手機行事曆的課 → 選樓層、按一下就預約 ===== */
+const PMK='coach-phonemap';let PM={m:{},x:[],k:[]},PK={},PS={},pdMsg='',pdBusy=false;
+try{Object.assign(PM,JSON.parse(localStorage.getItem(PMK)||'{}'))}catch(e){}
+const pmSave=()=>{try{localStorage.setItem(PMK,JSON.stringify(PM))}catch(e){}};
+const PSUF=/(先生|小姐|女士|太太|媽媽|爸爸|老師|同學|教練)$/;
+/* 和資料庫 phone_mask 相同的規則：楊哲軒 → 楊哲○ */
+function pcMask(p){let han=false;const o=(p.match(/[\u3400-\u9fff]+|[^\u3400-\u9fff]+/g)||[]).map(r=>{if(!/^[\u3400-\u9fff]/.test(r))return r;han=true;
+    let suf=(r.match(PSUF)||[''])[0],c=r.slice(0,r.length-suf.length);if(!c){c=suf;suf=''}
+    return (c.length>=2&&c.length<=4?c.slice(0,-1)+'○':c.length>4?c.slice(0,2)+'○'+c.slice(3):c)+suf}).join('');
+  const t=p.trim();return !han&&t.length>1?t.slice(0,-1)+'○':o}
+const pcNorm=x=>String(x||'').replace(/\s+/g,'').toLowerCase();
+const pdHit=(a,b)=>{const i=Math.min(a.indexOf('○')<0?99:a.indexOf('○'),b.indexOf('○')<0?99:b.indexOf('○'));return i<99&&(a.startsWith(b)||b.startsWith(a))&&Math.min(a.length,b.length)>i};
+const pdWd=d=>'（週'+['日','一','二','三','四','五','六'][new Date(d+'T00:00').getDay()]+'）',pdDay=d=>Number(d.slice(5,7))+'/'+Number(d.slice(8))+pdWd(d);
+async function clLoadDuty(){if(!CL.db||!CL.user)return;const {data,error}=await CL.db.from('shift_sites').select('shift_date,start_time,end_time,site').eq('coach_id',CL.user.id).gte('shift_date',today()).lt('shift_date',addDays(today(),61)).order('shift_date').order('start_time');
+  if(!error&&CL.user){CL.du=data||[];pcDraw()}}
+const pdDuty=d=>CL.du.filter(x=>x.shift_date==d);
+/* 預設樓層：先看那個時間在哪間店值班，再用這位會員上次的樓層、常用樓層 */
+function pdArea(m,d,s){const D=pdDuty(d),on=D.find(x=>String(x.start_time).slice(0,5)<=s&&String(x.end_time).slice(0,5)>s)||D[0],g=on&&on.site;
+  const k=m&&Object.keys(m.times||{}).filter(x=>m.times[x]&&m.times[x].s&&(m.times[x].a||m.times[x].v)).sort().pop(),la=k?clTA(m.times[k]):'';
+  if(!g)return la||CL.cfg.area;
+  return la&&CL_A[la].g==g?la:CL_A[CL.cfg.area].g==g?CL.cfg.area:clArea(g)}
+function pendList(){
+  const td=today(),n=new Date(),nw=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'),R={add:[],chg:[],del:[],un:{},two:[]};
+  if(!PC.last||!members.length)return R;
+  const mk=members.map(m=>[m,pcNorm(pcMask(String(m.name||'').trim().replace(PSUF,'')||String(m.name||'')))]),seen=new Set(),by={};
+  PC.ev.forEach(x=>{if(x.a)return;const d=x.s.slice(0,10),s=x.s.slice(11);let e=x.e.slice(0,10)>d?'23:59':x.e.slice(11);if(e<=s)e=addMinStr('00:00',Math.min(1439,clMin(s)+60));
+    if(d<td||d>=addDays(td,61))return;
+    const key=d+'|'+s+'|'+x.t,t=pcNorm(x.t);let c=PM.m[x.t]?members.filter(m=>m.id==PM.m[x.t]):[];if(!c.length)c=mk.filter(z=>z[1]==t).map(z=>z[0]);if(!c.length)c=mk.filter(z=>pdHit(z[1],t)).map(z=>z[0]);
+    c.forEach(m=>seen.add(m.id+'|'+d));
+    if((d==td&&e<=nw)||PM.x.includes(x.t))return;
+    if(!c.length){(R.un[x.t]=R.un[x.t]||[]).push({d,s});return}
+    /* 名字遮起來一樣的：那天已經排了同一時間的，就不用再問 */
+    if(c.length>1&&c.some(m=>{const z=(m.times||{})[d];return z&&z.s==s}))return;
+    const m=c.length==1?c[0]:c.find(m=>m.id==PS[key])||null,it={key,d,s,e,t:x.t,c,m};
+    if(!m){R.add.push(it);return}
+    (by[m.id+'|'+d]=by[m.id+'|'+d]||[]).push(it)});
+  Object.values(by).forEach(L=>{L.sort((a,b)=>a.s<b.s?-1:1);const it=L[0],t=(it.m.times||{})[it.d],hit=t&&t.s&&L.find(x=>x.s==t.s);
+    if(!t||!t.s)R.add.push(it);
+    else{const x=hit||it;if(x.s!=t.s||x.e!=(t.e||addMinStr('00:00',Math.min(1439,clMin(t.s)+60)))){if(!PM.k.includes(x.key+'|'+x.e+'|'+t.s+'|'+(t.e||'')))R.chg.push(Object.assign(x,{o:t}))}}
+    if(L.length>1)R.two.push(it)});
+  const l=new Date(PC.last),lk=l.toLocaleDateString('sv-SE')+' '+l.toLocaleTimeString('en-GB',{hour12:false}).slice(0,5),hi=addDays(lk.slice(0,10),58);
+  members.forEach(m=>Object.entries(m.times||{}).forEach(([d,t])=>{if(t&&t.p&&t.s&&d>=td&&d+' '+t.s>lk&&d<=hi&&!seen.has(m.id+'|'+d)&&!(d==td&&t.s<=nw))R.del.push({key:'x|'+m.id+'|'+d,d,m,o:t})}));
+  const o=(a,b)=>a.d+(a.s||'')<b.d+(b.s||'')?-1:1;R.add.sort(o);R.chg.sort(o);R.del.sort(o);return R}
+const pdV=it=>PK[it.key]||pdArea(it.m,it.d,it.s);
+const pdFull=(it,v)=>clOthers(it.d,v,it.s,it.e).length+1>CL_A[v].cap;
+const pdOk=it=>it.m&&!clGroupHit(it.d,pdV(it),it.s,it.e)&&!pdFull(it,pdV(it));
+const pdSet=(k,v)=>{PK[k]=v;document.activeElement&&document.activeElement.blur();render()};
+const pdSetDay=(d,v)=>{if(!v)return;pendList().add.filter(x=>x.d==d).forEach(x=>{PK[x.key]=v});document.activeElement&&document.activeElement.blur();render()};
+const pdWho=(k,v)=>{PS[k]=v;document.activeElement&&document.activeElement.blur();render()};
+function pdName(i,v){const t=Object.keys(pendList().un)[i];if(!t||!v)return;if(v=='-')PM.x.push(t);else PM.m[t]=v;pmSave();document.activeElement&&document.activeElement.blur();render()}
+const pdUnskip=()=>{PM.x=[];PM.k=[];pmSave();render()};
+async function pdSaveAll(L){ /* L：[[會員 id, 修改函式]] */
+  pdBusy=true;pdMsg='';render();let bad=0;quiet++;
+  for(const [id,fn] of L){const o=members.find(x=>x.id==id);if(!o)continue;const m=clone(o);m.times=m.times||{};fn(m);m.updatedAt=Date.now();members=members.map(x=>x.id==id?m:x);try{await store.save(m)}catch(e){bad++}}
+  quiet--;if(CL.user)try{await clSync(true)}catch(e){CL.err='同步失敗，請稍後再試。'}
+  pdBusy=false;return bad}
+async function pdBook(keys){if(pdBusy)return;const L=pendList().add.filter(x=>keys.includes(x.key)&&x.m&&!clGroupHit(x.d,pdV(x),x.s,x.e)).map(x=>[x,pdV(x)]);if(!L.length)return;
+  const bad=await pdSaveAll(L.map(([x,a])=>[x.m.id,m=>{const n=(m.times[x.d]||{}).n||lastNote(m,x.d);m.times[x.d]={s:x.s,e:x.e,a,p:1};if(n)m.times[x.d].n=n}]));
+  pdMsg=bad?'有 '+bad+' 堂儲存失敗，請再試一次。':'✓ 已預約 '+L.length+' 堂'+(!CL.user?'，連上網路後會送出給大家看。':CL.err?'。'+CL.err:'，大家都看得到了。');render()}
+const pdOne=i=>{const x=pdShow[i];if(x)pdBook([x.key])};
+const pdMany=d=>pdBook(pdShow.filter(x=>(!d||x.d==d)&&pdOk(x)).map(x=>x.key));
+async function pdMove(i,ok){const x=pendList().chg[i];if(!x||pdBusy)return;
+  if(!ok){PM.k.push(x.key+'|'+x.e+'|'+x.o.s+'|'+(x.o.e||''));PM.k=PM.k.slice(-300);pmSave();render();return}
+  const a=clTA(x.o),g=clGroupHit(x.d,a,x.s,x.e);if(g){pdMsg=clLockText(a,g)+'請到會員的「課表」改樓層。';render();return}
+  const bad=await pdSaveAll([[x.m.id,m=>{Object.assign(m.times[x.d],{s:x.s,e:x.e,p:1})}]]);pdMsg=bad?'儲存失敗，請再試一次。':'✓ '+x.m.name+' 已改成 '+pdDay(x.d)+' '+x.s+'–'+x.e+(CL.user&&CL.err?'。'+CL.err:'。');render()}
+async function pdDrop(i,ok){const x=pendList().del[i];if(!x||pdBusy)return;
+  const bad=await pdSaveAll([[x.m.id,m=>{if(ok)delete m.times[x.d];else if(m.times[x.d])delete m.times[x.d].p}]]);pdMsg=bad?'儲存失敗，請再試一次。':ok?'✓ 已取消 '+x.m.name+' '+pdDay(x.d)+' 的預約，時段空出來了。':'';render()}
+let pdShow=[];
+function pendHTML(){
+  const R=pendList(),un=Object.keys(R.un),td=today(),near=R.add.filter(x=>x.d<addDays(td,7)),far=R.add.length-near.length;pdShow=view.pa||!near.length?R.add:near;
+  if(!R.add.length&&!R.chg.length&&!R.del.length&&!un.length&&!pdMsg)return '';
+  const dis=pdBusy?' disabled':'',sm='flex:0 0 auto;min-height:40px;padding:6px 14px',box=x=>`<div style="padding:10px 0;border-bottom:1px solid var(--bd)">${x}</div>`,okN=pdShow.filter(pdOk).length;
+  let h='',ld='';
+  R.chg.forEach((x,i)=>{h+=box(`<div><b>${esc(x.m.name)}</b> ${pdDay(x.d)} 時間不一樣</div><div class="mut">系統 ${esc(x.o.s)}–${esc(x.o.e||'')}　→　手機 <b>${esc(x.s)}–${esc(x.e)}</b></div><div class="row"><button class="pri" onclick="pdMove(${i},1)"${dis}>改成手機的時間</button><button onclick="pdMove(${i},0)"${dis}>保留系統的</button></div>`)});
+  R.del.forEach((x,i)=>{h+=box(`<div><b>${esc(x.m.name)}</b> ${pdDay(x.d)} ${esc(x.o.s)} 手機上已經沒有這堂</div><div class="row"><button class="warn" onclick="pdDrop(${i},1)"${dis}>取消預約</button><button onclick="pdDrop(${i},0)"${dis}>保留</button></div>`)});
+  pdShow.forEach((x,i)=>{
+    if(x.d!=ld){ld=x.d;const du=pdDuty(x.d).map(z=>CL_G[z.site]+' '+String(z.start_time).slice(0,5)+'–'+String(z.end_time).slice(0,5)).join('、'),day=pdShow.filter(z=>z.d==x.d);
+      h+=`<div style="margin-top:14px;padding-bottom:4px"><b style="font-size:17px">${pdDay(x.d)}</b>${du?` <span style="color:var(--ac2);font-weight:600">值班：${esc(du)}</span>`:''}`+(day.length>1?`<div class="row"><select aria-label="${pdDay(x.d)} 全部改樓層" onchange="pdSetDay('${x.d}',this.value)"><option value="">這天全部改成…</option>${clAreaOpts('')}</select><button style="flex:0 0 auto" onclick="pdMany('${x.d}')"${dis||(day.some(pdOk)?'':' disabled')}>預約這天</button></div>`:'')+`</div>`}
+    const v=pdV(x),g=clGroupHit(x.d,v,x.s,x.e),o=clOthers(x.d,v,x.s,x.e);
+    h+=box(`<div class="split" style="align-items:center"><span><span class="tm">${esc(x.s)}–${esc(x.e)}</span><b>${esc(x.m?x.m.name:x.t)}</b></span>${x.m?`<button style="${sm}" onclick="pdOne(${i})"${dis||(g?' disabled':'')}>預約</button>`:''}</div>`+
+      (x.c.length>1?`<select style="margin-top:6px" aria-label="是哪位會員" onchange="pdWho('${esc(jsq(x.key))}',this.value)"><option value="">是哪一位？</option>${x.c.map(m=>`<option value="${esc(m.id)}"${x.m&&x.m.id==m.id?' selected':''}>${esc(m.name)}</option>`).join('')}</select>`:'')+
+      `<select style="margin-top:6px" aria-label="樓層" onchange="pdSet('${esc(jsq(x.key))}',this.value)">${clAreaOpts(v)}</select>`+
+      (g?`<div class="warn" style="font-size:14px;margin-top:4px">${esc(clLockText(v,g))}</div>`:clNeed(v,o)?`<div class="warn" style="font-size:14px;margin-top:4px">${esc(clWarnText(v,o))}</div>`:''))});
+  if(far&&near.length)h+=`<button style="width:100%;margin-top:10px" onclick="view.pa=!view.pa;render()">${view.pa?'只看 7 天內':'顯示 7 天後的 '+far+' 堂'}</button>`;
+  if(okN>1)h+=`<button class="pri" style="width:100%;margin-top:10px" onclick="pdMany()"${dis}>${pdBusy?'預約中…':'全部預約（'+okN+' 堂）'}</button>`+(okN<pdShow.length?'<div class="mut" style="margin-top:4px">已滿、有團課或還沒選會員的不會一起預約。</div>':'');
+  if(R.two.length)h+=`<div class="mut" style="margin-top:8px">${R.two.slice(0,5).map(x=>esc(x.m.name)+' '+pdDay(x.d)).join('、')} 同一天有兩堂以上，系統一天只能排一堂。</div>`;
+  if(un.length)h+=`<div style="margin-top:14px"><b>找不到是哪位會員</b><div class="mut">選一次就會記住。還沒建檔的，先到「會員」新增。</div></div>`+un.slice(0,20).map((t,i)=>box(`<div><b>${esc(t)}</b> <span class="mut">${R.un[t].length} 堂，${pdDay(R.un[t][0].d)} ${esc(R.un[t][0].s)}${R.un[t].length>1?' 起':''}</span></div><select style="margin-top:6px" aria-label="${esc(t)} 是哪位會員" onchange="pdName(${i},this.value)"><option value="">請選擇</option><option value="-">不是會員的課，不要再列出</option>${members.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>`)).join('');
+  return `<div class="card"><h2>待確認的課</h2><div class="mut">手機行事曆上還沒預約的課。確認樓層後按預約，大家才看得到。</div>${pdMsg?`<div class="${/失敗|⛔/.test(pdMsg)?'warn':'up'}" style="margin-top:6px">${esc(pdMsg)}</div>`:''}${h}</div>`}
+const jsq=x=>String(x).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/[\r\n]/g,' ');
 const pcRow=(n,k)=>`<div class="split" style="align-items:center;margin:8px 0"><span style="min-width:0"><b>${n}</b><div class="mut" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(PCV[k]())}</div></span><button style="flex:0 0 auto" onclick="pcCopy('${k}',this)">複製</button></div>`;
 function calSub(){const w=x=>`<details style="margin-top:10px;border-top:1px solid var(--bd);padding-top:10px"${view.co?' open':''} ontoggle="view.co=this.open"><summary style="cursor:pointer;font-weight:600;min-height:32px">手機行事曆${PC.last?' <span class="up">已連結</span>':PC.on?' <span class="mut">設定中</span>':''}</summary>${x}${pcMsg?`<div class="warn" style="margin-top:8px">${esc(pcMsg)}</div>`:''}</details>`;
   if(!CL.db||!CL.user)return w('<div class="mut">需要連線才能設定或更新。</div>');
   if(!PC.on)return w('<div class="mut" style="margin:6px 0">用 iPhone 的「捷徑」把行程送進來，不用公開行事曆。會員名字的最後一個字會改成 ○ 再存到雲端，只有你的帳號看得到。</div><button class="pri" onclick="pcOpen()">開始設定</button>');
   const keys=pcTok?`<div style="background:var(--in);border-radius:12px;padding:6px 12px;margin-top:8px"><div class="mut" style="margin-top:4px">做捷徑時要貼的三個內容。代碼請不要外傳。</div>${pcRow('網址','u')}${pcRow('apikey','k')}${pcRow('p_token（你的代碼）','t')}</div>`:`<button style="width:100%;margin-top:8px" onclick="pcOpen()">顯示捷徑要貼的內容</button>`;
   return w(`<div class="${PC.last?'mut':'warn'}" style="margin-top:4px">${PC.last?'手機上次送來：'+fmtT(PC.last)+'，目前共 '+PC.ev.length+' 個行程':'還沒收到手機送來的行程。做好捷徑後執行一次，再按「立即更新」。'}</div>${pcOk&&!pcBusy?`<div class="up" style="margin-top:4px">${esc(pcOk)}</div>`:''}`+
-   `<div class="row"><button class="pri" onclick="pcLoad(true)"${pcBusy?' disabled':''}>${pcBusy?'更新中…':'立即更新'}</button><button class="warn" onclick="pcOff()">關閉</button></div>`+keys)}
+   `<div class="row"><button class="pri" onclick="pcLoad(true)"${pcBusy?' disabled':''}>${pcBusy?'更新中…':'立即更新'}</button><button class="warn" onclick="pcOff()">關閉</button></div>`+(PM.x.length||PM.k.length?`<button style="width:100%;margin-top:8px" onclick="pdUnskip()">重新列出略過的課</button>`:'')+keys)}
 /* 主管的布達事項：顯示在總覽最上面，按「知道了」後不再標示為新的 */
 const ANK='coach-ann-seen';let annSeen=[];try{annSeen=JSON.parse(localStorage.getItem(ANK)||'[]')}catch(e){}
 const annKey=a=>a.updated_at?a.id+'|'+a.updated_at:a.id; /* 主管修改過就會重新標示為新 */
@@ -2916,7 +3043,7 @@ function homeHTML(){
   const at=[...nt,...an,...ot];
   const st=(n,t)=>`<div class="card" style="margin:8px 0;text-align:center"><div class="big"><b>${n}</b></div><div class="mut">${t}</div></div>`,row=(m,c,f,t)=>`<div style="margin:8px 0;cursor:pointer" onclick="${f}"><b>${t?`<span class="tm">${esc(t)}</span>`:''}${esc(m.name)}</b> <span class="mut">${c}</span></div>`;
   return topNav('home')+`<h1>總覽</h1><div class="mut">${td}（週${W[wd]}）${notice?'｜'+esc(notice):''}</div><div class="row">${st(members.length,'會員')}${st(wk,'本週課程')}${st(mo,'本月已上課')}</div>`+
-   annCard()+homeCal()+
+   annCard()+pendHTML()+homeCal()+
    `<div class="card"><h2>今日課程</h2>`+(tdy.length?tdy.map(([m,p,l,t])=>row(m,p.length?'預排 '+p.length+' 個：'+p.slice(0,3).map(x=>esc(x.ex)).join('、')+(p.length>3?'…':''):l.length?'已記錄 '+l.length+' 個動作':'尚未預排動作',`openTrain('${m.id}','${td}')`,t&&t.s)).join(''):(doneN?'<div class="mut">今天的課程都已經結束了。</div>':'<div class="mut">今天沒有安排。到會員的「課表」預排課程。</div>'))+`</div>`+
    `<div class="card"><h2>未來 7 天</h2>`+(up.length?up.map(([d,m,s])=>row(m,esc(d.slice(5))+'（週'+W[new Date(d+'T00:00').getDay()]+'）'+(s?esc(s)+' ':'')+(((m.plan||{})[d]||[]).length?m.plan[d].length+' 個動作':'已預約時段，尚未排動作'),`openDay('${m.id}','${d}')`)).join(''):'<div class="mut">未來 7 天還沒有預排課程</div>')+`</div>`+
    `<div class="card"><h2>需要關注</h2>`+(at.length?at.slice(0,10).map(ar).join('')+(at.length>10?`<div class="mut">還有 ${at.length-10} 項未顯示</div>`:''):'<div class="mut">目前沒有需要特別關注的項目 '+pxi('thumb',2,'color:var(--mut)')+'</div>')+`</div>`+
@@ -3101,7 +3228,7 @@ const CL_RES={pending:'待上課',considering:'考慮中',won:'成交',lost:'未
 const CL_A={yi1:{n:'一店 1 樓',g:'yi',cap:2},yi2:{n:'一店 2 樓',g:'yi',cap:1},er2:{n:'二店 2 樓',g:'er',cap:2},er3:{n:'二店 3 樓',g:'er',cap:2},er4:{n:'二店 4 樓（核心床）',g:'er',cap:1,lock:1},ng_pt:{n:'南港 私人教學課程空間',g:'nangang',cap:3},ng_yoga:{n:'南港 瑜伽教室',g:'nangang',cap:2,lock:1},ng_core:{n:'南港 核心床團課教室',g:'nangang',cap:2,lock:1}};
 const clArea=x=>CL_A[x]?x:({yi:'yi1',er:'er2',nangang:'ng_pt'})[x]||'yi1';
 const clAreaOpts=cur=>Object.keys(CL_G).map(g=>`<optgroup label="${CL_G[g]}">`+Object.keys(CL_A).filter(k=>CL_A[k].g==g).map(k=>`<option value="${k}"${k==cur?' selected':''}>${CL_A[k].n}</option>`).join('')+'</optgroup>').join('');
-const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',sk:[],ann:[],timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
+const CL={db:null,user:null,name:'',role:'',cfg:{auto:true},vs:[],msg:'',err:'',trials:[],av:[],avmsg:'',af:{w:'1',s:'',e:''},stat:null,month:today().slice(0,7),last:'',lastHash:'',notes:[],lastNote:null,nerr:'',sk:[],ann:[],du:[],timer:null,em:'',tmsg:'',f:{d:today(),t:'',u:'30',s:'',c:'',r:'pending',src:''}};
 try{Object.assign(CL.cfg,JSON.parse(localStorage.getItem(CLK)||'{}'))}catch(e){}
 CL.cfg.area=clArea(CL.cfg.area||CL.cfg.venue);delete CL.cfg.venue;
 CL.f.s=CL.cfg.area;
@@ -3141,7 +3268,7 @@ async function clLoadVenues(){
   if(!CL.db||!CL.user)return;
   const [a,b]=await Promise.all([CL.db.rpc('venue_sessions',{p_from:today(),p_to:addDays(today(),31)}),CL.db.from('session_notes').select('coach_id,session_date,start_time,area,note').gte('session_date',today()).lt('session_date',addDays(today(),31))]);
   CL.vs=a.error?[]:(a.data||[]);CL.notes=b.error?[]:(b.data||[]);
-  if(view.p=='cloud')clRender();else if(view.p=='m')clPaint()}
+  if(view.p=='cloud')clRender();else if(view.p=='m')clPaint();else pcDraw()}
 /* 同一場地同一時段，「其他教練」已經有誰（不含我自己） */
 function clOthers(d,v,s,e){
   const a=clMin(s),b=e?clMin(e):a+60,me=CL.user&&CL.user.id,names=[];
@@ -3168,7 +3295,7 @@ function clHook(){const s=store.save,d=store.del;store.save=async m=>{await s(m)
 async function clStart(m){
   CL.db=window.SYS&&window.SYS.db;if(!CL.db)return;
   CL.user={id:m.id};CL.name=m.name;CL.role='coach';CL.err='';
-  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadAnn();pcAuto();
+  await clLoadTrials();clLoadAvail();clLoadVenues();clSync(false);clRender();clLoadAnn();clLoadDuty();pcAuto();
   /* 舊版曾把課表送到雲端給手機訂閱，這功能已移除，開啟過的自動關閉並刪掉雲端資料 */
   if(CL.cfg.cal){const {error}=await CL.db.rpc('calendar_close');if(!error){delete CL.cfg.cal;delete CL.cfg.calN;clSave()}}}
 function clInit(){
@@ -3301,7 +3428,7 @@ WB.start=async function(me,offline){
   else{render()}
   if(!offline)clStart(me)};
 WB.back=function(){render();scrollTo(0,0);if(!CL.user&&WB.me&&navigator.onLine)clStart(WB.me)};
-WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];pcTok='';CL.lastNote=null;CL.ann=[];CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
+WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];pcTok='';CL.lastNote=null;CL.ann=[];CL.du=[];pdMsg='';PK={};PS={};CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
 
 </script>
 </body>
