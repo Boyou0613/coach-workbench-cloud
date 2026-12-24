@@ -111,6 +111,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 #sys .status-tools input[type=date]{display:flex;align-items:center}
 #sys #status-tools{display:grid;grid-template-columns:1fr 1fr}
 #sys #status-tools>*{width:100%;min-width:118px;white-space:nowrap}
+#sys .biglink{display:block;text-align:center;text-decoration:none;font-weight:700;font-size:17px;border-radius:12px;padding:14px 16px;background:linear-gradient(135deg,var(--pb1),var(--pb2));color:#fff}
+#sys .biglink[hidden]{display:none}
+#sys #pt-panel details{margin-top:12px}
+#sys #pt-panel summary{cursor:pointer;font-weight:600;min-height:32px}
 #sys .btn-row{display:flex;gap:8px;flex-wrap:wrap}
 #sys .filters{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 6px}
 #sys .filters .field{margin:0;min-width:140px}
@@ -302,6 +306,19 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       </table>
     </div>
     <p id="walkin-empty" class="empty" hidden>目前沒有預約。</p>
+  </div>
+
+  <!-- 團課點數表：櫃檯與主管，打開雲端的 Excel -->
+  <div class="panel" id="pt-panel" hidden>
+    <h2>團課點數表</h2>
+    <a id="pt-open" class="biglink" target="_blank" rel="noopener noreferrer" hidden>打開團課點數表（Excel）</a>
+    <p id="pt-hint" class="muted" style="margin:8px 0 0"></p>
+    <details id="pt-set" hidden>
+      <summary>設定連結（主管）</summary>
+      <div class="field"><label for="pt-url">OneDrive 或 SharePoint 的 Excel 共用連結</label><input id="pt-url" type="url" autocomplete="off" placeholder="https://…"></div>
+      <div class="btn-row"><button id="pt-save" type="button">儲存</button><button id="pt-del" type="button" class="quiet" hidden>移除連結</button></div>
+    </details>
+    <p id="pt-error" class="error" role="alert" style="margin-top:8px"></p>
   </div>
 
   <!-- 主管：各教練可接體驗課的時間 -->
@@ -939,6 +956,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("list-panel").hidden = !isManager;
       $("source-panel").hidden = !isManager;
       $("ann-form").hidden = !isManager;
+      $("pt-panel").hidden = true;   // 櫃檯：主管設定連結後才顯示；教練看不到
+      $("pt-set").hidden = !isManager;
       $("ann-panel").hidden = !isManager;   // 教練與櫃檯：有布達事項才顯示
       $("ann-list").replaceChildren();
       $("avail-panel").hidden = !isManager;
@@ -959,11 +978,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
       $("app").hidden = true;
       appView.hidden = false;
       clearInterval(statusTimer);
-      statusTimer = setInterval(() => { loadStatus(); loadVenues(); loadWalkins(); loadAnn(); }, me.role === "display" ? 30000 : 60000);
+      statusTimer = setInterval(() => { loadStatus(); loadVenues(); loadWalkins(); loadAnn(); if (me && me.role === "display") loadPtLink(); }, me.role === "display" ? 30000 : 60000);
       $("venue-date").value = tpeNow().date;
       $("walkin-date").value = todayStr();
       $("walkin-time").value = minToHHMM(Math.floor(tpeNow().min / 30) * 30);
-      const jobs = [loadAnn(), loadStatus(), loadVenues(), loadWalkins()];
+      const jobs = [loadPtLink(), loadAnn(), loadStatus(), loadVenues(), loadWalkins()];
       if (me.role === "manager") jobs.push(loadAvail());
       if (me.role === "manager") jobs.push(loadAll());
       await Promise.all(jobs);
@@ -1351,6 +1370,45 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
         : "這間店這天沒有樓層時段達上限。";
     }
 
+
+    // ---------- 團課點數表（雲端 Excel 的連結，存在 Supabase） ----------
+    const PT_HOSTS = /(^|\.)(1drv\.ms|onedrive\.live\.com|sharepoint\.com|office\.com|office365\.com|cloud\.microsoft)$/;
+    function ptUrl(x) {
+      try { const u = new URL(String(x || "").trim()); return u.protocol === "https:" && PT_HOSTS.test(u.hostname) ? u.href : ""; } catch (e) { return ""; }
+    }
+    async function loadPtLink() {
+      if (!me || me.role === "coach") return;
+      const isManager = me.role === "manager";
+      const { data, error } = await db.from("app_links").select("url").eq("key", "points").maybeSingle();
+      if (error) {
+        $("pt-panel").hidden = !isManager;
+        if (isManager) $("pt-error").textContent = error.code === "PGRST205" ? "請先在 Supabase 執行 app_links.sql。" : errText("讀取連結失敗", error);
+        return;
+      }
+      const url = ptUrl(data && data.url);
+      $("pt-panel").hidden = !isManager && !url;
+      $("pt-open").hidden = !url;
+      if (url) $("pt-open").href = url; else $("pt-open").removeAttribute("href");
+      $("pt-hint").textContent = url ? "會在新分頁打開，改完自動儲存。離開座位前請關掉分頁，裡面有會員資料。" : "還沒設定連結。設定後，每間店的櫃檯都會出現按鈕。";
+      $("pt-del").hidden = !url;
+      if (isManager && document.activeElement !== $("pt-url")) $("pt-url").value = url;
+    }
+    async function savePtLink() {
+      const url = ptUrl($("pt-url").value);
+      if (!url) { $("pt-error").textContent = "這不是 OneDrive 或 SharePoint 的連結，請在 Excel 按「共用」→「複製連結」後貼上。"; return; }
+      $("pt-save").disabled = true;
+      const { error } = await db.from("app_links").upsert({ key: "points", url, updated_at: new Date().toISOString() });
+      $("pt-save").disabled = false;
+      $("pt-error").textContent = error ? (error.code === "PGRST205" ? "請先在 Supabase 執行 app_links.sql。" : errText("儲存失敗", error)) : "";
+      if (!error) { $("pt-set").open = false; await loadPtLink(); }
+    }
+    function delPtLink() {
+      window.ask("移除後，櫃檯就看不到按鈕了。Excel 檔案本身不受影響。", async () => {
+        const { error } = await db.from("app_links").delete().eq("key", "points");
+        $("pt-error").textContent = error ? errText("移除失敗", error) : "";
+        if (!error) await loadPtLink();
+      }, "確定移除");
+    }
 
     // ---------- 布達事項 ----------
     async function loadAnn() {
@@ -2344,6 +2402,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
     $("logout-btn").addEventListener("click", () => window.askLogout());
     $("walkin-add").addEventListener("click", addWalkin);
     $("ann-add").addEventListener("click", addAnn);
+    $("pt-save").addEventListener("click", savePtLink);
+    $("pt-del").addEventListener("click", delPtLink);
     $("ann-cancel").addEventListener("click", () => { resetAnn(); $("ann-error").textContent = ""; });
     $("avail-refresh").addEventListener("click", loadAvail);
     $("gc-area-sel").addEventListener("change", gcAreaSync);
