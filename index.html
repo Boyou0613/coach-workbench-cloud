@@ -2970,7 +2970,7 @@ function pcItems(){const o={};PC.ev.forEach(x=>{const a=x.s.slice(0,10),last=x.a
 const pcTime=x=>x.al?'整天':x.s&&x.e?(x.s==x.e?x.s:x.s+'–'+x.e):x.s?x.s+' 起':'到 '+x.e;
 /* 列出讀到的接下來 5 個行程，方便確認分享的是不是對的行事曆 */
 /* ===== 待確認的課：手機行事曆的課 → 選樓層、按一下就預約 ===== */
-const PMK='coach-phonemap';let PM={m:{},x:[],k:[]},PK={},PS={},pdMsg='',pdBusy=false;
+const PMK='coach-phonemap';let PM={m:{},x:[],k:[]},PK={},PS={},PO={},pdMsg='',pdBusy=false;
 try{Object.assign(PM,JSON.parse(localStorage.getItem(PMK)||'{}'))}catch(e){}
 const pmSave=()=>{try{localStorage.setItem(PMK,JSON.stringify(PM))}catch(e){}};
 const PSUF=/(先生|小姐|女士|太太|媽媽|爸爸|老師|同學|教練)$/;
@@ -2983,7 +2983,7 @@ const pcNorm=x=>String(x||'').replace(/\s+/g,'').toLowerCase();
 const pdHit=(a,b)=>{const i=Math.min(a.indexOf('○')<0?99:a.indexOf('○'),b.indexOf('○')<0?99:b.indexOf('○'));return i<99&&(a.startsWith(b)||b.startsWith(a))&&Math.min(a.length,b.length)>i};
 const pdWd=d=>'（週'+['日','一','二','三','四','五','六'][new Date(d+'T00:00').getDay()]+'）',pdDay=d=>Number(d.slice(5,7))+'/'+Number(d.slice(8))+pdWd(d);
 async function clLoadDuty(){if(!CL.db||!CL.user)return;const {data,error}=await CL.db.from('shift_sites').select('shift_date,start_time,end_time,site').eq('coach_id',CL.user.id).gte('shift_date',today()).lt('shift_date',addDays(today(),61)).order('shift_date').order('start_time');
-  if(!error&&CL.user){CL.du=data||[];pcDraw()}}
+  if(!error&&CL.user){CL.du=data||[];pcDraw();trPaint()}}
 const pdDuty=d=>CL.du.filter(x=>x.shift_date==d);
 /* 預設樓層：先看那個時間在哪間店值班，再用這位會員上次的樓層、常用樓層 */
 function pdArea(m,d,s){const D=pdDuty(d),on=D.find(x=>String(x.start_time).slice(0,5)<=s&&String(x.end_time).slice(0,5)>s)||D[0],g=on&&on.site;
@@ -3012,8 +3012,34 @@ function pendList(){
   const l=new Date(PC.last),lk=l.toLocaleDateString('sv-SE')+' '+l.toLocaleTimeString('en-GB',{hour12:false}).slice(0,5),hi=addDays(lk.slice(0,10),58);
   members.forEach(m=>Object.entries(m.times||{}).forEach(([d,t])=>{if(t&&t.p&&t.s&&d>=td&&d+' '+t.s>lk&&d<=hi&&!seen.has(m.id+'|'+d)&&!(d==td&&t.s<=nw))R.del.push({key:'x|'+m.id+'|'+d,d,m,o:t})}));
   const o=(a,b)=>a.d+(a.s||'')<b.d+(b.s||'')?-1:1;R.add.sort(o);R.chg.sort(o);R.del.sort(o);return R}
-const pdV=it=>PK[it.key]||pdArea(it.m,it.d,it.s);
 const pdFull=(it,v)=>clOthers(it.d,v,it.s,it.e).length+1>CL_A[v].cap;
+/* 有沒有這天的場地資料（只讀今天起 31 天內） */
+const pdKnow=d=>!!(CL.user&&CL.vsOk&&d>=today()&&d<addDays(today(),31));
+const pdFree=(it,v)=>!clGroupHit(it.d,v,it.s,it.e)&&!pdFull(it,v);
+/* 預設樓層已滿或有團課時，自動換成同一間店還有位子的樓層（人最少的優先，團課教室排最後） */
+function pdAuto(it){const v=pdArea(it.m,it.d,it.s);if(!pdKnow(it.d)||pdFree(it,v))return v;
+  const n=k=>clOthers(it.d,k,it.s,it.e).length+(CL_A[k].lock?10:0);
+  return Object.keys(CL_A).filter(k=>CL_A[k].g==CL_A[v].g&&pdFree(it,k)).sort((a,b)=>n(a)-n(b))[0]||v}
+const pdV=it=>PK[it.key]||pdAuto(it);
+/* 選樓層的按鈕，直接寫出那個時段的使用狀況 */
+function pdPick(x,i,v){
+  const kn=!!x.s&&pdKnow(x.d),g0=CL_A[v].g,all=Object.keys(CL_A),none=kn&&!all.some(k=>CL_A[k].g==g0&&pdFree(x,k)),open=PO[x.key]||none;
+  const chip=k=>{const A=CL_A[k],g=clGroupHit(x.d,k,x.s,x.e),o=clOthers(x.d,k,x.s,x.e),left=A.cap-o.length,a=clMin(x.s),b=clMin(x.e),
+      w=Math.max(0,...CL.vs.filter(r=>r.kind=='walkin'&&r.session_date==x.d&&r.area==k&&clMin(r.start_time)<b&&clMin(r.end_time)>a).map(r=>r.headcount||0)),
+      [c,t]=!kn?['var(--mut)','']:g?['#7a5ac8','團課 '+String(g.start_time).slice(0,5)+'–'+String(g.end_time).slice(0,5)]:left<1?['#d93a2b','已滿']:!o.length?['#1f9d63','空的']:['#b87500','還能排 '+left+' 位'];
+    return `<button type="button" aria-pressed="${k==v}" onclick="${x.tr?`trPick('${k}')`:`pdSet('${esc(jsq(x.key))}','${k}')`}" style="text-align:left;min-height:56px;padding:8px 10px;line-height:1.35;font-weight:400;${k==v?'border:2px solid var(--ac);background:var(--in)':'border:1px solid var(--bd)'}"><b style="display:block">${k==v?'✓ ':''}${A.n.replace(/^\S+ /,'')}</b>${t?`<span style="font-size:14px;font-weight:700;color:${c}">${t}</span>`:''}${kn&&o.length&&!g?`<span class="mut" style="display:block;font-size:13px">${o.map(esc).join('、')}</span>`:''}${kn&&w?`<span class="mut" style="display:block;font-size:13px">自主訓練 ${w} 位</span>`:''}</button>`};
+  return Object.keys(CL_G).filter(g=>open||g==g0).sort((a,b)=>(b==g0)-(a==g0)).map(g=>`<div class="mut" style="margin-top:8px;font-size:13px">${CL_G[g]}</div><div role="group" aria-label="${CL_G[g]} 樓層" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">${all.filter(k=>CL_A[k].g==g).map(chip).join('')}</div>`).join('')+
+    (none?`<div class="warn" style="font-size:14px;margin-top:6px">${CL_G[g0]}這個時段都排滿了，請看其他店。</div>`:`<button type="button" style="min-height:40px;margin-top:6px;padding:6px 12px;font-size:14px" onclick="pdMore('${esc(jsq(x.key))}')">${open?'收起其他店':'看其他店'}</button>`)}
+const pdMore=k=>{PO[k]=!PO[k];if(k=='trial')trPaint();else render()};
+/* 新增體驗課的樓層：同一套按鈕。改日期或時間時只重畫這一塊，時間滾輪才不會被關掉 */
+const trIt=()=>{const F=CL.f;return {key:'trial',tr:1,m:null,d:F.d||'',s:F.t||'',e:F.t?addMinStr(F.t,Number(F.u)):''}};
+const trV=()=>CL.f.sp?CL.f.s:pdAuto(trIt());
+const trPick=k=>{CL.f.s=k;CL.f.sp=1;trPaint()};
+const trSet=(k,v)=>{CL.f[k]=v;if(k=='d')CL.f.sp=0;/* 換日期就重新依值班的店選 */trPaint()};
+function trHTML(){const x=trIt(),v=trV(),v0=pdArea(null,x.d,x.s),kn=pdKnow(x.d),du=pdDuty(x.d).map(z=>CL_G[z.site]+' '+String(z.start_time).slice(0,5)+'–'+String(z.end_time).slice(0,5)).join('、'),n=t=>`<div class="mut" style="margin-top:6px;font-size:14px">${t}</div>`;
+  return (du?`<div style="margin-top:6px;color:var(--ac2);font-weight:600">${pdDay(x.d)} 值班：${esc(du)}</div>`:'')+
+    (!x.d||!x.s?n('填好日期和開始時間，就會顯示每個樓層的使用狀況。'):x.d<today()?n('過去的日期不顯示使用狀況。'):!kn?n(CL.user&&CL.vsOk?'31 天後的使用狀況還看不到。':'目前讀不到使用狀況。'):!CL.f.sp&&v!=v0?n(CL_A[v0].n+(clGroupHit(x.d,v0,x.s,x.e)?'有團課':'已滿')+'，先幫你選了 '+CL_A[v].n+'。'):'')+pdPick(x,0,v)}
+function trPaint(){const b=document.querySelector('#trpk');if(b)b.innerHTML=trHTML()}
 const pdOk=it=>it.m&&!clGroupHit(it.d,pdV(it),it.s,it.e)&&!pdFull(it,pdV(it));
 const pdSet=(k,v)=>{PK[k]=v;document.activeElement&&document.activeElement.blur();render()};
 const pdSetDay=(d,v)=>{if(!v)return;pendList().add.filter(x=>x.d==d).forEach(x=>{PK[x.key]=v});document.activeElement&&document.activeElement.blur();render()};
@@ -3025,9 +3051,14 @@ async function pdSaveAll(L){ /* L：[[會員 id, 修改函式]] */
   for(const [id,fn] of L){const o=members.find(x=>x.id==id);if(!o)continue;const m=clone(o);m.times=m.times||{};fn(m);m.updatedAt=Date.now();members=members.map(x=>x.id==id?m:x);try{await store.save(m)}catch(e){bad++}}
   quiet--;if(CL.user)try{await clSync(true)}catch(e){CL.err='同步失敗，請稍後再試。'}
   pdBusy=false;return bad}
-async function pdBook(keys){if(pdBusy)return;const L=pendList().add.filter(x=>keys.includes(x.key)&&x.m&&!clGroupHit(x.d,pdV(x),x.s,x.e)).map(x=>[x,pdV(x)]);if(!L.length)return;
+async function pdBook(keys){if(pdBusy)return;const get=()=>pendList().add.filter(x=>keys.includes(x.key)&&x.m).map(x=>[x,pdV(x),pdFree(x,pdV(x))]);let L=get().filter(([x,a])=>!clGroupHit(x.d,a,x.s,x.e)),lost=[];if(!L.length)return;
+  /* 送出前再讀一次使用狀況：剛剛被別人排走的先不送，請教練重新確認 */
+  if(CL.db&&CL.user&&navigator.onLine){pdBusy=true;pdMsg='';render();try{await clLoadVenues()}catch(e){}pdBusy=false;
+    lost=L.filter(([x,a,f])=>f&&!pdFree(x,a)).map(z=>z[0]);const lk=lost.map(x=>x.key);L=L.filter(([x,a])=>!lk.includes(x.key)&&!clGroupHit(x.d,a,x.s,x.e))}
+  const lm=lost.length?'⛔ '+lost.map(x=>x.m.name+' '+pdDay(x.d)+' '+x.s).join('、')+' 的位子剛被排走，還沒預約，請重新確認樓層。':'';
+  if(!L.length){pdMsg=lm;render();return}
   const bad=await pdSaveAll(L.map(([x,a])=>[x.m.id,m=>{const n=(m.times[x.d]||{}).n||lastNote(m,x.d);m.times[x.d]={s:x.s,e:x.e,a,p:1};if(n)m.times[x.d].n=n}]));
-  pdMsg=bad?'有 '+bad+' 堂儲存失敗，請再試一次。':'✓ 已預約 '+L.length+' 堂'+(!CL.user?'，連上網路後會送出給大家看。':CL.err?'。'+CL.err:'，大家都看得到了。');render()}
+  pdMsg=bad?'有 '+bad+' 堂儲存失敗，請再試一次。':'✓ 已預約 '+L.length+' 堂'+(!CL.user?'，連上網路後會送出給大家看。':CL.err?'。'+CL.err:'，大家都看得到了。')+(lm?' '+lm:'');render()}
 const pdOne=i=>{const x=pdShow[i];if(x)pdBook([x.key])};
 const pdMany=d=>pdBook(pdShow.filter(x=>(!d||x.d==d)&&pdOk(x)).map(x=>x.key));
 async function pdMove(i,ok){const x=pendList().chg[i];if(!x||pdBusy)return;
@@ -3047,11 +3078,11 @@ function pendHTML(){
   pdShow.forEach((x,i)=>{
     if(x.d!=ld){ld=x.d;const du=pdDuty(x.d).map(z=>CL_G[z.site]+' '+String(z.start_time).slice(0,5)+'–'+String(z.end_time).slice(0,5)).join('、'),day=pdShow.filter(z=>z.d==x.d);
       h+=`<div style="margin-top:14px;padding-bottom:4px"><b style="font-size:17px">${pdDay(x.d)}</b>${du?` <span style="color:var(--ac2);font-weight:600">值班：${esc(du)}</span>`:''}`+(day.length>1?`<div class="row"><select aria-label="${pdDay(x.d)} 全部改樓層" onchange="pdSetDay('${x.d}',this.value)"><option value="">這天全部改成…</option>${clAreaOpts('')}</select><button style="flex:0 0 auto" onclick="pdMany('${x.d}')"${dis||(day.some(pdOk)?'':' disabled')}>預約這天</button></div>`:'')+`</div>`}
-    const v=pdV(x),g=clGroupHit(x.d,v,x.s,x.e),o=clOthers(x.d,v,x.s,x.e);
-    h+=box(`<div class="split" style="align-items:center"><span><span class="tm">${esc(x.s)}–${esc(x.e)}</span><b>${esc(x.m?x.m.name:x.t)}</b></span>${x.m?`<button style="${sm}" onclick="pdOne(${i})"${dis||(g?' disabled':'')}>預約</button>`:''}</div>`+
+    const v=pdV(x),g=clGroupHit(x.d,v,x.s,x.e),full=pdKnow(x.d)&&pdFull(x,v),v0=pdArea(x.m,x.d,x.s);
+    h+=box(`<div class="split" style="align-items:center"><span><span class="tm">${esc(x.s)}–${esc(x.e)}</span><b>${esc(x.m?x.m.name:x.t)}</b></span>${x.m?`<button style="${sm}" onclick="pdOne(${i})"${dis||(g?' disabled':'')}>${full&&!g?'仍要預約':'預約'}</button>`:''}</div>`+
       (x.c.length>1?`<select style="margin-top:6px" aria-label="是哪位會員" onchange="pdWho('${esc(jsq(x.key))}',this.value)"><option value="">是哪一位？</option>${x.c.map(m=>`<option value="${esc(m.id)}"${x.m&&x.m.id==m.id?' selected':''}>${esc(m.name)}</option>`).join('')}</select>`:'')+
-      `<select style="margin-top:6px" aria-label="樓層" onchange="pdSet('${esc(jsq(x.key))}',this.value)">${clAreaOpts(v)}</select>`+
-      (g?`<div class="warn" style="font-size:14px;margin-top:4px">${esc(clLockText(v,g))}</div>`:clNeed(v,o)?`<div class="warn" style="font-size:14px;margin-top:4px">${esc(clWarnText(v,o))}</div>`:''))});
+      (!PK[x.key]&&v!=v0?`<div class="mut" style="margin-top:6px;font-size:14px">${CL_A[v0].n}${clGroupHit(x.d,v0,x.s,x.e)?'有團課':'已滿'}，先幫你選了 ${CL_A[v].n}。</div>`:'')+
+      (pdKnow(x.d)?'':`<div class="mut" style="margin-top:6px;font-size:14px">${CL.user&&CL.vsOk?'31 天後的使用狀況還看不到。':'目前讀不到使用狀況。'}</div>`)+pdPick(x,i,v))});
   if(far&&near.length)h+=`<button style="width:100%;margin-top:10px" onclick="view.pa=!view.pa;render()">${view.pa?'只看 7 天內':'顯示 7 天後的 '+far+' 堂'}</button>`;
   if(okN>1)h+=`<button class="pri" style="width:100%;margin-top:10px" onclick="pdMany()"${dis}>${pdBusy?'預約中…':'全部預約（'+okN+' 堂）'}</button>`+(okN<pdShow.length?'<div class="mut" style="margin-top:4px">已滿、有團課或還沒選會員的不會一起預約。</div>':'');
   if(R.two.length)h+=`<div class="mut" style="margin-top:8px">${R.two.slice(0,5).map(x=>esc(x.m.name)+' '+pdDay(x.d)).join('、')} 同一天有兩堂以上，系統一天只能排一堂。</div>`;
@@ -3327,8 +3358,8 @@ function clNoteState(m,d){const t=(m.times||{})[d]||{},g=x=>`<div class="mut" st
 async function clLoadVenues(){
   if(!CL.db||!CL.user)return;
   const [a,b]=await Promise.all([CL.db.rpc('venue_sessions',{p_from:today(),p_to:addDays(today(),31)}),CL.db.from('session_notes').select('coach_id,session_date,start_time,area,note').gte('session_date',today()).lt('session_date',addDays(today(),31))]);
-  CL.vs=a.error?[]:(a.data||[]);CL.notes=b.error?[]:(b.data||[]);
-  if(view.p=='cloud')clRender();else if(view.p=='m')clPaint();else pcDraw()}
+  CL.vs=a.error?[]:(a.data||[]);CL.vsOk=!a.error;CL.notes=b.error?[]:(b.data||[]);
+  if(view.p=='cloud'){clRender();trPaint()}else if(view.p=='m')clPaint();else pcDraw()}
 /* 同一場地同一時段，「其他教練」已經有誰（不含我自己） */
 function clOthers(d,v,s,e){
   const a=clMin(s),b=e?clMin(e):a+60,me=CL.user&&CL.user.id,names=[];
@@ -3388,14 +3419,18 @@ async function clAddTrial(){
   const F=CL.f,code=(F.c||'').trim();
   if(!F.d||!F.t||!code){CL.tmsg='請填寫日期、開始時間和體驗者代號。';render();return}
   if(!F.src){CL.tmsg='請選擇體驗者的來源。';render();return}
+  if(CL.adding)return;let A=trV();const was=pdFree(trIt(),A);
+  /* 送出前再讀一次使用狀況 */
+  if(navigator.onLine){CL.adding=1;try{await clLoadVenues()}catch(e){}CL.adding=0}
+  if(was&&!pdFree(trIt(),A)){CL.f.s=A;CL.f.sp=1;CL.tmsg=CL_A[A].n+' 的位子剛被排走，還沒新增（新增失敗），請重新確認樓層。';render();return}
   const go=async()=>{
-    const {error}=await CL.db.from('trial_sessions').insert({session_date:F.d,start_time:F.t,duration_min:Number(F.u),area:F.s,store:CL_A[F.s].g=='nangang'?'nangang':'banqiao',client_code:code,result:F.r,source:F.src});
+    const {error}=await CL.db.from('trial_sessions').insert({session_date:F.d,start_time:F.t,duration_min:Number(F.u),area:A,store:CL_A[A].g=='nangang'?'nangang':'banqiao',client_code:code,result:F.r,source:F.src});
     if(error){CL.tmsg=clSrcErr('新增失敗',error);render();return}
-    F.c='';F.src='';CL.month=F.d.slice(0,7);await clLoadTrials();CL.tmsg='已新增，並已計入主管的統計。';render();clLoadVenues()};
+    F.c='';F.src='';F.sp=0;PO.trial=false;CL.month=F.d.slice(0,7);await clLoadTrials();CL.tmsg='已新增，並已計入主管的統計。';render();clLoadVenues()};
   const t2=(()=>{const a=clMin(F.t)+Number(F.u);return String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0')})();
-  const g=clGroupHit(F.d,F.s,F.t,t2);if(g){CL.tmsg=clLockText(F.s,g)+'（新增失敗）';render();return}
-  const o=clOthers(F.d,F.s,F.t,t2);
-  if(clNeed(F.s,o))ask(clWarnText(F.s,o)+'\n仍要新增嗎？',go,'仍要新增');else go()}
+  const g=clGroupHit(F.d,A,F.t,t2);if(g){CL.tmsg=clLockText(A,g)+'（新增失敗）';render();return}
+  const o=clOthers(F.d,A,F.t,t2);
+  if(o.length>=CL_A[A].cap)ask(clWarnText(A,o)+'\n仍要新增嗎？',go,'仍要新增');else go()}
 const clSrcErr=(p,e)=>e.code=='PGRST204'?p+'：請先在 Supabase 執行 trial_source.sql。':clErr(p,e);
 async function clSetSource(id,v){
   const {error}=await CL.db.from('trial_sessions').update({source:v||null}).eq('id',id);
@@ -3403,7 +3438,7 @@ async function clSetSource(id,v){
 async function clSetResult(id,v){
   const {error}=await CL.db.from('trial_sessions').update({result:v}).eq('id',id);
   if(error)CL.tmsg=clErr('更新失敗',error);await clLoadTrials();render()}
-function clSetVenue(v){CL.cfg.area=v;CL.f.s=v;clSave();CL.lastHash='';clSync(true)}
+function clSetVenue(v){CL.cfg.area=v;CL.f.s=v;CL.f.sp=0;clSave();trPaint();CL.lastHash='';clSync(true)}
 function clSetAuto(on){CL.cfg.auto=on;clSave();if(on)clSchedule();render()}
 function cloudHTML(){
   const top=topNav('cloud')+'<h1>體驗課與同步</h1>';
@@ -3425,13 +3460,13 @@ function cloudHTML(){
    `<div class="row"><select onchange="CL.af.w=this.value">${CL_WD.slice(1).map((n,i)=>`<option value="${i+1}"${CL.af.w==i+1?' selected':''}>${n}</option>`).join('')}</select><input type="time" value="${esc(CL.af.s)}" onchange="clAvStart(this.value)"><input type="time" id="cave" value="${esc(CL.af.e)}" onchange="CL.af.e=this.value"></div>`+
    `<button class="pri" onclick="clAddAvail()">新增可接時段</button>${CL.avmsg?`<div class="${/失敗|請填|要晚/.test(CL.avmsg)?'warn':'mut'}" style="margin-top:6px">${esc(CL.avmsg)}</div>`:''}`+
    `${CL.av.length?CL.av.map(a=>`<div class="split" style="align-items:center;margin:8px 0"><span><b>${CL_WD[a.weekday]}</b> ${esc(String(a.start_time).slice(0,5))}–${esc(String(a.end_time).slice(0,5))}</span><button style="min-height:34px" onclick="clDelAvail('${esc(a.id)}')">刪除</button></div>`).join(''):'<div class="mut" style="margin-top:8px">還沒有填可接的時段。</div>'}</div>`+
-   `<div class="card"><h2>新增體驗課</h2><div class="row"><input type="date" value="${esc(F.d)}" onchange="CL.f.d=this.value"><input type="time" value="${esc(F.t)}" onchange="CL.f.t=this.value"></div>`+
-   `<div class="row"><select onchange="CL.f.u=this.value">${[30,45,60,90].map(n=>`<option value="${n}"${n==F.u?' selected':''}>${n} 分鐘</option>`).join('')}</select><select onchange="CL.f.s=this.value">${so(F.s)}</select></div>`+
+   `<div class="card"><h2>新增體驗課</h2><div class="row"><input type="date" value="${esc(F.d)}" aria-label="日期" onchange="trSet('d',this.value)"><input type="time" value="${esc(F.t)}" aria-label="開始時間" onchange="trSet('t',this.value)"></div>`+
+   `<div class="row"><select aria-label="時長" onchange="trSet('u',this.value)">${[30,45,60,90].map(n=>`<option value="${n}"${n==F.u?' selected':''}>${n} 分鐘</option>`).join('')}</select></div><div id="trpk" style="margin-bottom:10px">${trHTML()}</div>`+
    `<input placeholder="體驗者代號（請勿填全名）" value="${esc(F.c)}" oninput="CL.f.c=this.value"><div class="row"><select aria-label="來源" onchange="CL.f.src=this.value">${sro(F.src,'來源（請選擇）')}</select><select aria-label="結果" onchange="CL.f.r=this.value">${ro(F.r)}</select></div>`+
    `<button class="pri" onclick="clAddTrial()">新增</button>${CL.tmsg?`<div class="${/失敗|請填寫|請選擇/.test(CL.tmsg)?'warn':'mut'}" style="margin-top:6px">${esc(CL.tmsg)}</div>`:''}</div>`+
    `<div class="card"><h2>本月清單</h2>${CL.trials.length?CL.trials.map(t=>`<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid var(--bd)"><b>${esc(t.session_date.slice(5))} ${esc(String(t.start_time).slice(0,5))}</b> ${esc(t.client_code)} <span class="mut">${CL_A[t.area]?CL_A[t.area].n:CL_G[t.venue]||CL_ST[t.store]||''}</span><div class="row" style="margin:6px 0 0"><select aria-label="來源" onchange="clSetSource('${esc(t.id)}',this.value)">${sro(t.source,'來源未填')}</select><select aria-label="結果" onchange="clSetResult('${esc(t.id)}',this.value)">${ro(t.result)}</select></div></div>`).join(''):'<div class="mut">這個月還沒有體驗課。</div>'}</div>`+
    `<div class="card"><h2>上課時間同步</h2><div class="mut" style="margin-bottom:8px">把你在「課表」填的上課起迄時間和場地送到主管系統，讓即時狀態顯示「上課中」，也讓場地使用表知道誰在哪裡。每堂課的場地可以在「課表」逐堂選，沒選就用這裡的常用場地。</div>`+
-   `<div class="row" style="align-items:center"><div class="mut" style="flex:0 0 auto">常用樓層</div><select onchange="clSetVenue(this.value)">${so(CL.cfg.venue)}</select></div>`+
+   `<div class="row" style="align-items:center"><div class="mut" style="flex:0 0 auto">常用樓層</div><select onchange="clSetVenue(this.value)">${so(CL.cfg.area)}</select></div>`+
    `<label class="row" style="align-items:center"><input type="checkbox" style="flex:0 0 22px;width:22px;min-height:22px" ${CL.cfg.auto?'checked':''} onchange="clSetAuto(this.checked)"><span>修改後自動同步</span></label>`+
    `<button class="pri" onclick="clSync(true)">立即同步</button>${CL.msg?`<div class="mut" style="margin-top:6px">${esc(CL.msg)}</div>`:''}`+
    `<div class="mut" style="margin-top:10px"><b>會送出的內容</b>：日期、開始時間、時長、場地（目前 ${rows.length} 堂，近 31 天到未來 60 天），以及你在「課表」寫的場地備註（目前 ${clNoteRows().length} 則，今天起 60 天內）。<br><b>不會送出</b>：會員姓名、評估、訓練內容、動作和訓練的備註。</div>${prev?`<div class="mut" style="margin-top:6px">接下來要送的：<br>${prev}</div>`:''}</div>`}
@@ -3488,7 +3523,7 @@ WB.start=async function(me,offline){
   else{render()}
   if(!offline)clStart(me)};
 WB.back=function(){render();scrollTo(0,0);if(!CL.user&&WB.me&&navigator.onLine)clStart(WB.me)};
-WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.notes=[];pcTok='';CL.lastNote=null;CL.ann=[];CL.du=[];pdMsg='';PK={};PS={};CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
+WB.stop=function(){WB.on=false;WB.me=null;CL.user=null;CL.vs=[];CL.vsOk=false;PO={};CL.notes=[];pcTok='';CL.lastNote=null;CL.ann=[];CL.du=[];pdMsg='';PK={};PS={};CL.nerr='';CL.trials=[];CL.stat=null;CL.lastHash='';document.getElementById('app').hidden=true;members=[];cache=[];view={p:'home',tab:0};if(idb){try{idb.close()}catch(e){}idb=null}};
 
 </script>
 </body>
